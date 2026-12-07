@@ -747,7 +747,7 @@ class RecordService : Service() {
         stopRecording("failed: $why", why, failed = true)
     }
 
-    /** On the rec thread. [problem] goes to the problems log. */
+    /** On the rec thread. [problem] goes to the log. */
     private fun stopRecording(reason: String, problem: String? = null, failed: Boolean = false) {
         val s = session ?: run {
             // Nothing running. (While the last pieces are being sealed the
@@ -969,7 +969,6 @@ class RecordService : Service() {
             b.setContentTitle(if (discreet) "QuickRecord" else "Starting…").setShowWhen(false)
             return b.build()
         }
-        s!!
         val mode = s.mode
         if (discreet) {
             b.setContentTitle("QuickRecord").setContentText(if (paused) "Paused" else "Active")

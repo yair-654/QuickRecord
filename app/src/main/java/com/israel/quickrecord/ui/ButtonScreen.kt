@@ -41,6 +41,7 @@ import com.israel.quickrecord.ButtonService
 import com.israel.quickrecord.ButtonState
 import com.israel.quickrecord.Prefs
 import com.israel.quickrecord.R
+import com.israel.quickrecord.Recorder
 
 @Composable
 fun ButtonScreen(onBack: () -> Unit) {
@@ -60,17 +61,26 @@ fun ButtonScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Button shortcut") },
+                title = { Text("Volume buttons") },
                 navigationIcon = { IconButton(onClick = onBack) { Ico(R.drawable.ic_back, tint = MaterialTheme.colorScheme.onSurface) } },
             )
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(
-                "Start and stop recording with the volume buttons, without looking at the phone. Your volume buttons keep working normally: after the gesture, the volume is put back.",
+                "An optional extra: start and stop with a volume-button gesture. Your volume keeps working: after the gesture, it's put back.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             )
+            Panel(color = MaterialTheme.colorScheme.secondaryContainer) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text("Before you turn it on", style = MaterialTheme.typography.titleSmall)
+                    Gap(6)
+                    Text("• Works only while the screen is on. With the screen off, use double-press power.", style = MaterialTheme.typography.bodyMedium)
+                    Text("• Needs Accessibility access, which Android treats as a powerful permission. QuickRecord only uses it for the volume buttons.", style = MaterialTheme.typography.bodyMedium)
+                    Text("• Apps installed from a file need one extra step (\"Allow restricted settings\").", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
 
             // ---- Step 1: turn it on ----
             SectionTitle("1. Turn it on")
@@ -114,6 +124,8 @@ fun ButtonScreen(onBack: () -> Unit) {
                     Triple("down3", "Volume Down 3 times", "Three quick presses. Hard to do by accident. Recommended."),
                     Triple("down2", "Volume Down 2 times", "Faster, but easy to do by accident when turning the volume down."),
                     Triple("up3", "Volume Up 3 times", "Three quick presses of Volume Up."),
+                    Triple("alt3", "Alternate 3 times", "Up, Down, Up or Down, Up, Down, quickly. Easy without looking, and very unlikely by accident: nobody changes the volume that way."),
+                    Triple("confirm", "Double tap, then confirm", "Two quick presses of either button, one short buzz, then one more press of the same button within 2 seconds. Safest against pocket presses."),
                     Triple("either3", "Either button 3 times", "Three quick presses of Volume Up, or three of Volume Down: whichever is easier to reach. Mixing them doesn't count."),
                     Triple("up2", "Volume Up 2 times", "Faster, easier to do by accident."),
                     Triple("both", "Up and Down together", "Press both within a moment of each other. Very hard to do by accident."),
@@ -138,38 +150,8 @@ fun ButtonScreen(onBack: () -> Unit) {
                 )
             }
 
-            // ---- Step 3: screen off ----
-            SectionTitle("3. With the screen off")
-            Panel {
-                SwitchRow(
-                    R.drawable.ic_discreet, "Works with the screen off",
-                    "Lets the gesture work in your pocket, with the screen dark.",
-                    Prefs.screenOffButton,
-                    { Prefs.screenOffButton = it; ButtonService.settingsChanged() },
-                    enabled = enabled,
-                )
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(
-                        "How it works: while the screen is off, QuickRecord tells Android it controls the volume of a \"remote speaker\", the way casting apps let the buttons control a TV. Android then passes the volume presses to it. As soon as the screen turns on, it lets go and the buttons work normally again. It uses close to no battery: nothing runs between presses.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Gap(12)
-                    Text("When the gesture works", style = MaterialTheme.typography.titleSmall)
-                    Gap(6)
-                    WorksRow("Screen on, locked or unlocked, even while music plays", true)
-                    WorksRow("Screen off", Prefs.screenOffButton, if (Prefs.screenOffButton) null else "Switch on \"Works with the screen off\" above.")
-                    WorksRow("Screen off, while music or a video plays", false, "The playing app gets the buttons. Turn the screen on first, or use the tile.")
-                    WorksRow("Screen off, during a phone call", false, "The call gets the buttons.")
-                    WorksRow("After a restart, before you unlock once", false, "Android lets no app save files until the first unlock.")
-                    if (ButtonState.screenOffActive) {
-                        Gap(6)
-                        Tag("Screen-off listening is active right now", OkGreen)
-                    }
-                }
-            }
-
             // ---- Step 4: test ----
-            SectionTitle("4. Try it")
+            SectionTitle("3. Try it")
             Panel {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
@@ -198,10 +180,6 @@ fun ButtonScreen(onBack: () -> Unit) {
                         Text("Turn the shortcut on first (step 1).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Gap(6)
-                    Text(
-                        "To test the screen-off mode, leave this screen first (the test only runs while it's open), turn the screen off and do the gesture: a recording should start.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
             Gap(32)

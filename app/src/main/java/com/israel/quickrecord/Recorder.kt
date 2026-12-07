@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.os.BatteryManager
+import android.os.PowerManager
 
 /** Start, stop and checks, used by the tile, the button, the app and the notification. */
 object Recorder {
@@ -13,6 +17,7 @@ object Recorder {
     const val SOURCE_BUTTON = "button"
     const val SOURCE_APP = "app"
     const val SOURCE_NOTIFICATION = "notification"
+    const val SOURCE_POWER = "power"
 
     fun hasCamera(context: Context) =
         context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -67,16 +72,17 @@ object Recorder {
             return
         }
         try {
-            context.startActivity(
-                Intent(context, RecordActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
-                    .putExtra(RecordService.EXTRA_SOURCE, source)
-            )
+            context.startActivity(recordIntent(context, source))
         } catch (e: Exception) {
             ErrorLog.problem("Could not start recording: ${e.message}", e)
             Haptics.failed(context)
         }
     }
+
+    private fun recordIntent(context: Context, source: String) =
+        Intent(context, RecordActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            .putExtra(RecordService.EXTRA_SOURCE, source)
 
     /** From a screen of the app that is open right now. */
     fun startFromApp(context: Context) {

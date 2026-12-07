@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 fun Context.granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
 @Composable
-fun HomeScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Unit, openRecordings: () -> Unit) {
+fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, openRecordings: () -> Unit) {
     val ctx = LocalContext.current
     val status = RecorderState.status
     val active = status == RecStatus.RECORDING || status == RecStatus.PAUSED
@@ -151,7 +151,7 @@ fun HomeScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Unit, 
 
         Gap(32)
         ProblemBanner(openLog)
-        SetupCard(openButton)
+        SetupCard(openPower)
         StorageCard(now, openRecordings)
         MadeInIsrael()
     }
@@ -216,7 +216,7 @@ private fun ProblemBanner(openLog: () -> Unit) {
                 Text("Something needs attention", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
                 Text("${Times.niceTime(problem.timeMs)} · ${problem.message}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
                 Row {
-                    TextButton(onClick = openLog) { Text("Problems log") }
+                    TextButton(onClick = openLog) { Text("Open the log") }
                     TextButton(onClick = { ErrorLog.dismissRecent() }) { Text("Dismiss") }
                 }
             }
@@ -226,7 +226,7 @@ private fun ProblemBanner(openLog: () -> Unit) {
 }
 
 @Composable
-private fun SetupCard(openButton: () -> Unit) {
+private fun SetupCard(openPower: () -> Unit) {
     val ctx = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     // Read so the card redraws when any of these change.
@@ -238,8 +238,8 @@ private fun SetupCard(openButton: () -> Unit) {
     val notif = ctx.granted(Manifest.permission.POST_NOTIFICATIONS)
     val loc = ctx.granted(Manifest.permission.ACCESS_FINE_LOCATION) || ctx.granted(Manifest.permission.ACCESS_COARSE_LOCATION)
     val tile = AppState.tileAdded
-    val button = ButtonState.isEnabledInSettings(ctx)
-    if (camMic && notif && tile && button && (loc || !Prefs.location)) return
+    val power = PowerSetup.walletIsQuickRecord(ctx)
+    if (camMic && notif && tile && power && (loc || !Prefs.location)) return
 
     Panel {
         Text("Finish setting up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
@@ -252,7 +252,7 @@ private fun SetupCard(openButton: () -> Unit) {
         SetupRow(R.drawable.ic_add, "Quick Settings tile", "Start from the lock screen with one tap.", tile, "Add") {
             requestTile(ctx) { refresh++ }
         }
-        SetupRow(R.drawable.ic_volume, "Button shortcut", "Start and stop with the volume buttons.", button, "Set up", onAction = openButton)
+        SetupRow(R.drawable.ic_lock, "Double-press power", "Start and stop from a dark, locked screen.", power, "Set up", onAction = openPower)
         if (Prefs.location) {
             SetupRow(R.drawable.ic_location, "Location (optional)", "Saves where a recording was made. Turn off in Settings if you don't want it.", loc, "Allow") {
                 permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))

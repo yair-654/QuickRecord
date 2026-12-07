@@ -38,7 +38,7 @@ private const val ISSUES_URL = "https://github.com/yair-654/quickrecord/issues"
 private enum class Pick { CAMERA, RES, FPS, QUALITY, CODEC, PIECE, AUTOSTOP, MINFREE, BATTERY }
 
 @Composable
-fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Unit) {
+fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Unit, openPower: () -> Unit) {
     val ctx = LocalContext.current
     Prefs.version // redraw on every change
     var pick by remember { mutableStateOf<Pick?>(null) }
@@ -57,10 +57,17 @@ fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Un
 
         SectionTitle("Shortcut")
         Panel {
+            NavRow(
+                R.drawable.ic_lock, "Double-press power",
+                if (PowerSetup.walletIsQuickRecord(ctx)) "On. Starts and stops recording, even with the screen off" else "Off. Tap to set up",
+                onClick = openPower,
+            )
+        }
+        Panel {
             val on = ButtonState.connected || ButtonState.isEnabledInSettings(ctx)
             NavRow(
-                R.drawable.ic_volume, "Button shortcut",
-                if (on) "${gestureLabel(Prefs.gesture)}${if (Prefs.screenOffButton) " · also with the screen off" else ""}" else "Off. Tap to set up",
+                R.drawable.ic_volume, "Volume buttons (optional)",
+                if (on) "${gestureLabel(Prefs.gesture)} · screen on only" else "Off. Screen on only, needs Accessibility",
                 onClick = openButton,
             )
         }
@@ -119,7 +126,7 @@ fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Un
 
         SectionTitle("Help")
         Panel {
-            NavRow(R.drawable.ic_warning, "Problems log", if (ErrorLog.entries.isEmpty()) "Nothing logged" else "${ErrorLog.entries.size} entries", onClick = openLog)
+            NavRow(R.drawable.ic_warning, "Log", if (ErrorLog.entries.isEmpty()) "Nothing logged" else "${ErrorLog.entries.size} entries", onClick = openLog)
             NavRow(R.drawable.ic_bug, "Report a problem", "Opens QuickRecord's issues page on GitHub") {
                 try {
                     ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ISSUES_URL)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -141,7 +148,7 @@ fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Un
             listOf(Choice("back", "Back camera", "Best quality, and it faces what you're looking at."), Choice("front", "Front camera", "Faces you.")),
             Prefs.camera, "back", { Prefs.camera = it; pick = null }, { pick = null })
         Pick.RES -> ChoiceDialog(
-            "Resolution", "How sharp the video is. Sharper means bigger files. If the camera can't do your choice, QuickRecord uses the next best one and notes it in the problems log.",
+            "Resolution", "How sharp the video is. Sharper means bigger files. If the camera can't do your choice, QuickRecord uses the next best one and notes it in the log.",
             listOf(
                 Choice(720, "720p (HD)", "Small files, fine for faces and voices."),
                 Choice(1080, "1080p (Full HD)", "Sharp, and still a sensible file size."),
@@ -215,11 +222,10 @@ fun SettingsScreen(pad: PaddingValues, openButton: () -> Unit, openLog: () -> Un
     if (confirmReset) {
         ConfirmDialog(
             "Reset settings?",
-            "Every setting goes back to its recommended value, including the button gesture and the screen-off switch. Recordings, evidence records and the problems log are not touched.",
+            "Every setting goes back to its recommended value, including the volume gesture. Recordings, evidence records and the log are not touched.",
             "Reset",
             onConfirm = {
                 Prefs.resetAll()
-                ButtonService.settingsChanged()
             },
             onDismiss = { confirmReset = false },
             destructive = true,
@@ -249,6 +255,8 @@ fun gestureLabel(g: String) = when (g) {
     "up3" -> "Press Volume Up 3 times"
     "up2" -> "Press Volume Up 2 times"
     "either3" -> "Press either volume button 3 times"
+    "alt3" -> "Alternate Up and Down 3 times"
+    "confirm" -> "Double tap, then confirm"
     "both" -> "Press Volume Up and Down together"
     else -> "Press Volume Down 3 times"
 }

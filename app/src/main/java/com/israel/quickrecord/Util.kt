@@ -97,6 +97,9 @@ object Haptics {
     /** A longer buzz: something went wrong. Felt even in discreet mode. */
     fun failed(context: Context) = vibrate(context, longArrayOf(0, 350), evenIfDiscreet = true)
 
+    /** One short tap: a double tap was noticed, press once more to confirm. Felt even in discreet mode. */
+    fun armed(context: Context) = vibrate(context, longArrayOf(0, 30), evenIfDiscreet = true)
+
     /** A tiny tick for the button test screen. */
     fun tick(context: Context) = vibrate(context, longArrayOf(0, 15), evenIfDiscreet = true)
 }

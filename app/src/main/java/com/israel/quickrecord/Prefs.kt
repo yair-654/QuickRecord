@@ -9,7 +9,7 @@ import androidx.compose.runtime.setValue
 /**
  * Every user setting, with its default. Settings live in their own file so
  * "Reset settings" can clear them without touching recordings, titles or
- * the problems log.
+ * the log.
  *
  * [version] changes on every write, so Compose screens that read it redraw.
  */
@@ -120,14 +120,10 @@ object Prefs {
         set(v) = put { putBoolean("vibration", v) }
 
     // ---- Button ----
-    /** "down3", "down2", "up3", "up2", "either3" or "both". */
+    /** "down3", "down2", "up3", "up2", "either3", "alt3", "confirm" or "both". */
     var gesture: String
         get() = str("gesture", "down3")
         set(v) = put { putString("gesture", v) }
-
-    var screenOffButton: Boolean
-        get() = bool("screen_off_button", false)
-        set(v) = put { putBoolean("screen_off_button", v) }
 
     fun resetAll() = put { clear() }
 

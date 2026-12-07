@@ -7,9 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import android.media.VolumeProvider
-import android.media.session.MediaSession
-import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -25,8 +22,6 @@ import androidx.compose.runtime.setValue
 /** What the button screen shows: is the shortcut on, and what was just pressed. */
 object ButtonState {
     var connected by mutableStateOf(false)
-        internal set
-    var screenOffActive by mutableStateOf(false)
         internal set
     /** While the test screen is open, a gesture is only reported, not acted on. */
     var testMode by mutableStateOf(false)
@@ -58,22 +53,13 @@ object ButtonState {
  * still changes as usual; when the gesture is recognised, the volume is put
  * back to where it was before the gesture began.
  *
- * Screen off (optional): accessibility services don't get key presses then.
- * Instead, while the screen is off, QuickRecord holds a "remote volume"
- * media session, the same way casting apps let the volume buttons control a
- * TV. Android then hands volume presses to it. The session switches off as
- * soon as the screen turns on, so normal use is never affected. It does not
- * work while another app plays sound or during a call: they get the buttons.
+ * Screen off: not here. Android hides volume presses from apps on a dark
+ * screen; double-press power (WalletService) starts recording then.
  */
 class ButtonService : AccessibilityService() {
 
     companion object {
         @Volatile private var instance: ButtonService? = null
-
-        /** Call after the "screen off" setting changes. */
-        fun settingsChanged() {
-            instance?.let { s -> s.main.post { s.updateScreenOffSession() } }
-        }
 
         const val UP = 1
         const val DOWN = -1
@@ -81,12 +67,12 @@ class ButtonService : AccessibilityService() {
 
     private val main = Handler(Looper.getMainLooper())
     private lateinit var detector: Gesture
-    private var mediaSession: MediaSession? = null
     private var receiverRegistered = false
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            updateScreenOffSession()
+            // The button test only runs while its screen is in front: never with the screen off.
+            if (intent.action == Intent.ACTION_SCREEN_OFF) ButtonState.testMode = false
         }
     }
 
@@ -104,7 +90,6 @@ class ButtonService : AccessibilityService() {
             registerReceiver(screenReceiver, f, Context.RECEIVER_EXPORTED)
             receiverRegistered = true
         }
-        updateScreenOffSession()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -117,9 +102,9 @@ class ButtonService : AccessibilityService() {
             KeyEvent.KEYCODE_VOLUME_DOWN -> DOWN
             else -> return false
         }
-        if (!isScreenOn()) return false // the screen-off session handles these
+        if (!isScreenOn()) return false
         if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            detector.press(dir, screenOn = true)
+            detector.press(dir)
         }
         return false // never swallow the press: volume keeps working normally
     }
@@ -137,7 +122,6 @@ class ButtonService : AccessibilityService() {
     private fun shutdown() {
         if (instance === this) instance = null
         ButtonState.connected = false
-        releaseSession()
         if (receiverRegistered) {
             try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
             receiverRegistered = false
@@ -154,50 +138,6 @@ class ButtonService : AccessibilityService() {
         }
         Recorder.toggle(this, Recorder.SOURCE_BUTTON)
     }
-
-    // ---- Screen-off media session ----
-
-    private fun updateScreenOffSession() {
-        val want = Prefs.screenOffButton && !isScreenOn()
-        if (want && mediaSession == null) createSession()
-        if (!want && mediaSession != null) releaseSession()
-    }
-
-    private fun createSession() {
-        try {
-            val ms = MediaSession(this, "QuickRecordButton")
-            val provider = object : VolumeProvider(VolumeProvider.VOLUME_CONTROL_RELATIVE, 100, 50) {
-                override fun onAdjustVolume(direction: Int) {
-                    if (direction == 0) return
-                    main.post { detector.press(if (direction > 0) UP else DOWN, screenOn = false) }
-                }
-            }
-            ms.setPlaybackToRemote(provider)
-            ms.setPlaybackState(
-                PlaybackState.Builder()
-                    .setState(PlaybackState.STATE_PLAYING, 0, 1f, SystemClock.elapsedRealtime())
-                    .setActions(0)
-                    .build()
-            )
-            ms.isActive = true
-            mediaSession = ms
-            ButtonState.screenOffActive = true
-        } catch (e: Exception) {
-            ErrorLog.problem("The screen-off button could not be turned on: ${e.message}", e)
-        }
-    }
-
-    private fun releaseSession() {
-        mediaSession?.let {
-            try {
-                it.isActive = false
-                it.release()
-            } catch (_: Exception) {
-            }
-        }
-        mediaSession = null
-        ButtonState.screenOffActive = false
-    }
 }
 
 /**
@@ -210,6 +150,10 @@ class Gesture(private val context: Context, private val onTrigger: () -> Unit) {
         const val GAP_MS = 600L
         const val BOTH_GAP_MS = 400L
         const val COOLDOWN_MS = 1500L
+        /** "Double tap, then confirm": the confirm press must come after the buzz… */
+        const val CONFIRM_MIN_MS = 250L
+        /** …and before this, or the double tap is forgotten. */
+        const val CONFIRM_MAX_MS = 2000L
         val STREAMS = intArrayOf(
             AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_ALARM, AudioManager.STREAM_ACCESSIBILITY,
@@ -221,26 +165,66 @@ class Gesture(private val context: Context, private val onTrigger: () -> Unit) {
     private var cooldownUntil = 0L
     private var savedVolumes: IntArray? = null
     private var savedRinger = -1
+    /** Double tap + confirm: the button of the double tap, while waiting for the confirm press. */
+    private var armedDir = 0
+    private var armedAt = 0L
 
-    fun press(dir: Int, screenOn: Boolean) {
+    fun press(dir: Int) {
         val now = SystemClock.uptimeMillis()
         if (ButtonState.testMode) {
             ButtonState.testPresses++
             ButtonState.lastPress = if (dir > 0) "Volume Up" else "Volume Down"
         }
         if (now < cooldownUntil) return
-        if (presses.isNotEmpty() && now - presses.last().second > GAP_MS) presses.clear()
-        if (presses.isEmpty()) {
-            if (screenOn) saveVolumes() else savedVolumes = null
+        if (Prefs.gesture == "confirm") {
+            confirmPress(dir, now)
+            return
         }
+        armedDir = 0
+        if (presses.isNotEmpty() && now - presses.last().second > GAP_MS) presses.clear()
+        if (presses.isEmpty()) saveVolumes()
         presses.addLast(dir to now)
         while (presses.size > 4) presses.removeFirst()
 
         if (matches(Prefs.gesture)) {
             presses.clear()
             cooldownUntil = now + COOLDOWN_MS
-            if (screenOn) main.postDelayed({ restoreVolumes() }, 350)
+            main.postDelayed({ restoreVolumes() }, 350)
             onTrigger()
+        }
+    }
+
+    /**
+     * Double tap, then confirm: two quick presses of one button arm it (one
+     * short buzz), then one more press of the same button, after the buzz and
+     * within 2 seconds, triggers. Anything else forgets the double tap.
+     */
+    private fun confirmPress(dir: Int, now: Long) {
+        if (armedDir != 0) {
+            val waited = now - armedAt
+            if (dir == armedDir && waited in CONFIRM_MIN_MS..CONFIRM_MAX_MS) {
+                armedDir = 0
+                presses.clear()
+                cooldownUntil = now + COOLDOWN_MS
+                main.postDelayed({ restoreVolumes() }, 350)
+                if (ButtonState.testMode) ButtonState.lastPress = "Confirmed"
+                onTrigger()
+                return
+            }
+            // Wrong button, too quick or too late: start over with this press.
+            armedDir = 0
+            presses.clear()
+        }
+        if (presses.isNotEmpty() && now - presses.last().second > GAP_MS) presses.clear()
+        if (presses.isEmpty()) saveVolumes()
+        presses.addLast(dir to now)
+        while (presses.size > 4) presses.removeFirst()
+        if (presses.size >= 2 && presses.takeLast(2).all { it.first == dir }) {
+            presses.clear()
+            armedDir = dir
+            armedAt = now
+            Haptics.armed(context)
+            if (ButtonState.testMode) ButtonState.lastPress = "Double tap noticed: press once more to confirm"
         }
     }
 
@@ -251,6 +235,9 @@ class Gesture(private val context: Context, private val onTrigger: () -> Unit) {
             "up2" -> last(2, ButtonService.UP)
             "up3" -> last(3, ButtonService.UP)
             "either3" -> last(3, ButtonService.UP) || last(3, ButtonService.DOWN)
+            "alt3" -> presses.size >= 3 && presses.takeLast(3).let { (a, b, c) ->
+                a.first != b.first && b.first != c.first
+            }
             "both" -> presses.size >= 2 && presses.takeLast(2).let { (a, b) ->
                 a.first != b.first && b.second - a.second <= BOTH_GAP_MS
             }

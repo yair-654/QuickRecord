@@ -43,6 +43,8 @@ class App : Application() {
             setSound(null, null)
         }
         nm.createNotificationChannel(channel)
+        // 2.0.2 test builds had a "start" channel; it's no longer used.
+        try { nm.deleteNotificationChannel("start") } catch (_: Exception) {}
     }
 
     companion object {

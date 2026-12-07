@@ -22,6 +22,21 @@ class RecordActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val source = intent?.getStringExtra(RecordService.EXTRA_SOURCE) ?: Recorder.SOURCE_TILE
+        if (source == Recorder.SOURCE_POWER) {
+            ErrorLog.notice("Double-press power noticed.")
+            when (RecorderState.statusNow) {
+                RecStatus.IDLE -> {}
+                RecStatus.RECORDING, RecStatus.PAUSED -> {
+                    Recorder.stop(this, source) // a second double-press stops
+                    finish()
+                    return
+                }
+                else -> { // still starting or saving: ignore
+                    finish()
+                    return
+                }
+            }
+        }
         if (RecorderState.statusNow == RecStatus.IDLE) {
             try {
                 RecordService.start(this, source)

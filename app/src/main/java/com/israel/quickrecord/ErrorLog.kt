@@ -13,8 +13,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The problems log: the last 40 problems and notices, kept across restarts,
- * shown in Settings › Problems log and as a banner on Home.
+ * The log: the last 40 problems and notices, kept across restarts,
+ * shown in Settings › Help › Log and as a banner on Home.
  */
 object ErrorLog {
     const val TAG = "QuickRecord"

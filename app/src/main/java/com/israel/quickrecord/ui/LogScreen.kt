@@ -37,7 +37,7 @@ fun LogScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Problems log") },
+                title = { Text("Log") },
                 navigationIcon = { IconButton(onClick = onBack) { Ico(R.drawable.ic_back, tint = MaterialTheme.colorScheme.onSurface) } },
                 actions = { if (ErrorLog.entries.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text("Clear") } },
             )

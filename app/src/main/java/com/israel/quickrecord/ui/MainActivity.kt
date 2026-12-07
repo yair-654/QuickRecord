@@ -51,7 +51,7 @@ enum class Tab(val label: String, val icon: Int) {
     SETTINGS("Settings", R.drawable.ic_settings),
 }
 
-enum class SubScreen { NONE, BUTTON, LOG }
+enum class SubScreen { NONE, BUTTON, LOG, POWER }
 
 @Composable
 fun AppRoot() {
@@ -64,6 +64,7 @@ fun AppRoot() {
     when (sub) {
         SubScreen.BUTTON -> ButtonScreen(onBack = { sub = SubScreen.NONE })
         SubScreen.LOG -> LogScreen(onBack = { sub = SubScreen.NONE })
+        SubScreen.POWER -> PowerScreen(onBack = { sub = SubScreen.NONE })
         SubScreen.NONE -> Scaffold(
             bottomBar = {
                 NavigationBar {
@@ -81,7 +82,7 @@ fun AppRoot() {
             when (tab) {
                 Tab.HOME -> HomeScreen(
                     pad,
-                    openButton = { sub = SubScreen.BUTTON },
+                    openPower = { sub = SubScreen.POWER },
                     openLog = { sub = SubScreen.LOG },
                     openRecordings = { tab = Tab.RECORDINGS },
                 )
@@ -90,6 +91,7 @@ fun AppRoot() {
                     pad,
                     openButton = { sub = SubScreen.BUTTON },
                     openLog = { sub = SubScreen.LOG },
+                    openPower = { sub = SubScreen.POWER },
                 )
             }
         }
