@@ -1,10 +1,10 @@
 # QuickRecord
 
-**Start recording video in one second, straight from the lock screen, without unlocking.** Tap a Quick Settings tile, or use a volume-button gesture, optionally even with the screen off.
+**Start recording video in one second, straight from the lock screen, without unlocking.** Double-press the power button, even with the screen off, or tap a Quick Settings tile. A volume-button gesture is an optional extra.
 
 Every recording is saved in crash-safe pieces, fingerprinted, and documented, so you can show later that it hasn't been changed.
 
-Built for **GrapheneOS** and Android 14 or newer. No internet access, no accounts, no tracking.
+Built for **GrapheneOS** and Android 14 or newer (double-press power needs Android 16). No internet access, no accounts, no tracking.
 
 Made in Israel 🇮🇱
 
@@ -13,9 +13,9 @@ Made in Israel 🇮🇱
 ## Features
 
 **Start fast**
+- **Double-press power:** start or stop recording from a dark, locked screen. Your camera keeps its lock-screen shortcut.
 - **Quick Settings tile:** one tap on the lock screen starts recording, a second tap stops and saves. The phone stays locked.
-- **Volume-button shortcut:** start and stop without looking. Choose your gesture: 3× or 2× Volume Down, 3× or 2× Volume Up, either button 3×, or Up and Down together. Your volume buttons keep working normally.
-- **Works with the screen off** (optional).
+- **Volume-button shortcut (optional, screen on only):** start and stop without looking. Choose your gesture: 3× or 2× Volume Down, 3× or 2× Volume Up, either button 3×, alternate 3× (Up, Down, Up or Down, Up, Down), double tap then confirm (two quick presses, a short buzz, one more press), or Up and Down together. Your volume buttons keep working normally.
 - **Big record button** in the app, with pause, resume and flashlight controls.
 
 **Record safely**
@@ -49,32 +49,37 @@ Made in Israel 🇮🇱
    - **Camera and microphone:** allow.
    - **Notifications:** allow.
    - **Quick Settings tile:** tap **Add**.
-   - **Button shortcut:** tap **Set up** (see below).
+   - **Double-press power:** tap **Set up** (see below).
    - **Location** (optional).
 
 QuickRecord reads the motion sensor only when a recording starts, so landscape videos are saved the right way up. On GrapheneOS, allow the **Sensors** permission for this.
 
-## The button shortcut
+## Double-press power
+
+Android 16 lets double-press power open either the camera or the "wallet" app. QuickRecord registers as a wallet, so the gesture starts recording while your camera, and its lock-screen shortcut, stay as they are.
+
+1. In QuickRecord: **Settings › Double-press power › Set**, to make QuickRecord your wallet app.
+2. In Android's Settings: **System › Gestures › Double press power button › Wallet**.
+
+Double-press again to stop. The phone stays locked.
+
+Wait a second between start and stop: five quick presses call emergency SOS.
+
+QuickRecord has no cards and never pays. Android only accepts a wallet that is also a "tap to pay" app, so QuickRecord declares an empty one (that's why it asks for NFC). Tap-to-pay won't work while QuickRecord is your wallet app. Needs Android 16 and a phone that offers the Wallet option.
+
+## Volume buttons (optional)
+
+Works only with the screen on, and needs Accessibility access. For a dark screen, use double-press power.
 
 Android only lets an app notice the volume buttons through **Accessibility**. QuickRecord uses it for nothing else: it can't read your screen or what you type.
 
-1. In QuickRecord: **Settings › Button shortcut › Open Accessibility settings**, then switch on **QuickRecord button shortcut**.
+1. In QuickRecord: **Settings › Volume buttons › Open Accessibility settings**, then switch on **QuickRecord button shortcut**.
 2. If Android says **"Restricted setting"** (normal for apps installed from a file):
    - Go to **App info › ⋮ › Allow restricted settings**.
    - Go back and switch the shortcut on.
 3. Pick your gesture, and use **Try it** to check it's noticed. Nothing is recorded while that screen is open.
 
-| When | Works? |
-|---|---|
-| Screen on, locked or unlocked, even while music plays | ✅ |
-| Screen off | ✅ if **Works with the screen off** is on |
-| Screen off while music or a video plays | ❌ the playing app gets the buttons |
-| Screen off during a phone call | ❌ the call gets the buttons |
-| After a restart, before you unlock once | ❌ Android allows no saving until then |
-
-**How the screen-off mode works:** while the screen is off, QuickRecord tells Android it controls the volume of a "remote speaker", the same way casting apps let the volume buttons control a TV. Android then passes volume presses to it. As soon as the screen turns on, it lets go and the buttons work normally again. Nothing runs between presses, so it uses close to no battery.
-
-When a recording starts with the screen off, the screen lights up for a moment over the lock screen. Android only gives camera access to an app that's on screen at that instant. The phone stays locked.
+The gesture works whenever the screen is on, locked or unlocked, even while music plays. Android doesn't let apps see the volume buttons on a dark screen.
 
 ## Where your files are
 
@@ -112,13 +117,13 @@ Every file should say **OK**, and match the `sha256` values in its `REC_….json
 - **No internet permission:** the app can't send anything anywhere.
 - **Everything stays on your phone** until you share it.
 - **Nothing is backed up or transferred** to other devices.
-- **Permissions:** camera, microphone, notifications, location (optional), the volume-button accessibility service (optional), media access (optional, only to show recordings made before a reinstall), and the Sensors permission on GrapheneOS (for landscape videos).
+- **Permissions:** camera, microphone, notifications, location (optional), NFC (only so QuickRecord can be the "wallet" for double-press power; it never pays), the volume-button accessibility service (optional), media access (optional, only to show recordings made before a reinstall), and the Sensors permission on GrapheneOS (for landscape videos).
 
 ## Problems and ideas
 
 Open an issue: **[Report a problem](https://github.com/yair-654/quickrecord/issues)** (also under Settings › Help in the app).
 
-The app keeps a problems log under **Settings › Help › Problems log**, which helps explain what went wrong.
+The app keeps a log under **Settings › Help › Log**, which helps explain what went wrong.
 
 ## Building
 
