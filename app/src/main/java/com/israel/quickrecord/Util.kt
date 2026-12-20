@@ -5,16 +5,20 @@ import android.os.Environment
 import android.os.StatFs
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import android.text.TextUtils
+import android.view.View
 import java.time.Instant
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 object Times {
     private val fileStamp = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss", Locale.US)
-    private val niceDate = DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.getDefault())
-    private val niceTime = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault())
+    // Made anew each time: the language can change while the app runs.
+    private val niceDate get() = DateTimeFormatter.ofPattern("EEE d MMM yyyy, HH:mm", Locale.getDefault())
+    private val niceTime get() = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault())
 
     fun zone(): ZoneId = ZoneId.systemDefault()
 
@@ -22,13 +26,16 @@ object Times {
     fun fileStamp(ms: Long): String =
         fileStamp.format(ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone()))
 
+    // ISO 8601 / RFC 3339, always with milliseconds, so every time reads and sorts the same way.
+    private val isoUtc = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ROOT).withZone(ZoneOffset.UTC)
+    private val isoLocal = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSSxxx", Locale.ROOT)
+
     /** "2026-11-25T20:05:12.345Z": the exact moment, in UTC. */
-    fun utc(ms: Long): String = Instant.ofEpochMilli(ms).toString()
+    fun utc(ms: Long): String = isoUtc.format(Instant.ofEpochMilli(ms))
 
     /** "2026-11-25T22:05:12.345+02:00": the same moment in the phone's local time. */
-    fun local(ms: Long): String =
-        ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone())
-            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+    fun local(ms: Long, zone: ZoneId = zone()): String =
+        isoLocal.format(ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone))
 
     fun nice(ms: Long): String =
         niceDate.format(ZonedDateTime.ofInstant(Instant.ofEpochMilli(ms), zone()))
@@ -48,18 +55,24 @@ object Times {
 
     /** "2 h 5 min", "12 min", "under 1 min". */
     fun roughMinutes(minutes: Long): String = when {
-        minutes < 1 -> "under 1 min"
-        minutes < 60 -> "$minutes min"
+        minutes < 1 -> tr(R.string.under_minute)
+        minutes < 60 -> tr(R.string.n_min, minutes)
         else -> {
             val h = minutes / 60
             val m = minutes % 60
-            if (m == 0L) "$h h" else "$h h $m min"
+            if (m == 0L) tr(R.string.n_hours, h) else tr(R.string.n_hours_min, h, m)
         }
     }
 }
 
 object Sizes {
-    fun bytes(b: Long): String = when {
+    /** "8 MB". In Hebrew it's wrapped in invisible marks, or it would read "MB 8". */
+    fun bytes(b: Long): String {
+        val rtl = TextUtils.getLayoutDirectionFromLocale(Locale.getDefault()) == View.LAYOUT_DIRECTION_RTL
+        return if (rtl) "\u2066${plain(b)}\u2069" else plain(b)
+    }
+
+    private fun plain(b: Long): String = when {
         b >= 1_000_000_000L -> String.format(Locale.getDefault(), "%.1f GB", b / 1e9)
         b >= 1_000_000L -> String.format(Locale.getDefault(), "%.0f MB", b / 1e6)
         b >= 1_000L -> String.format(Locale.getDefault(), "%.0f KB", b / 1e3)

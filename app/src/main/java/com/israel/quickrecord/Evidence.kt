@@ -13,9 +13,10 @@ import android.provider.Settings
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
+import java.nio.file.attribute.FileTime
 import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.util.zip.Deflater
@@ -53,28 +54,47 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
     fun addNote(text: String) = edit { it.getJSONArray("notes").put(text) }
 
     /** SHA-256 of the last piece written so far, or null. */
-    fun lastHash(): String? = read {
+    fun lastHash(): String? = recordedPieces().lastOrNull()?.sha256
+
+    /** The pieces as this record lists them, in the order they were recorded. */
+    fun recordedPieces(): List<PieceCheck.Recorded> = read {
+        fun text(o: JSONObject, key: String): String? {
+            if (o.isNull(key)) return null
+            return o.optString(key).takeIf { s -> s.isNotEmpty() && s != "null" }
+        }
         val arr = it.getJSONArray("pieces")
-        if (arr.length() == 0) null else arr.getJSONObject(arr.length() - 1).optString("sha256").ifEmpty { null }
+        List(arr.length()) { i ->
+            val p = arr.getJSONObject(i)
+            val file = p.optString("file")
+            PieceCheck.Recorded(p.optInt("index"), file, text(p, "original_file") ?: file, text(p, "sha256"), text(p, "previous_sha256"))
+        }
     }
 
-    fun pieceHashes(): Map<String, String> = read {
+    fun pieceHashes(): Map<String, String> {
         val out = HashMap<String, String>()
-        val arr = it.getJSONArray("pieces")
-        for (i in 0 until arr.length()) {
-            val p = arr.getJSONObject(i)
-            out[p.optString("file")] = p.optString("sha256")
-            out[p.optString("original_file")] = p.optString("sha256")
+        for (p in recordedPieces()) {
+            val hash = p.sha256 ?: continue
+            out[p.file] = hash
+            out[p.originalFile] = hash
         }
-        out
+        return out
     }
 
     internal var publicUri: Uri?
-        get() = read { it.optJSONObject(INTERNAL)?.optString("public_uri")?.takeIf { s -> s.isNotEmpty() }?.let(Uri::parse) }
-        set(v) = edit {
-            val o = it.optJSONObject(INTERNAL) ?: JSONObject().also { n -> it.put(INTERNAL, n) }
-            o.put("public_uri", v?.toString() ?: "")
-        }
+        get() = internalUri("public_uri")
+        set(v) = setInternalUri("public_uri", v)
+
+    private var signatureUri: Uri?
+        get() = internalUri("signature_uri")
+        set(v) = setInternalUri("signature_uri", v)
+
+    private fun internalUri(key: String): Uri? =
+        read { it.optJSONObject(INTERNAL)?.optString(key)?.takeIf { s -> s.isNotEmpty() }?.let(Uri::parse) }
+
+    private fun setInternalUri(key: String, v: Uri?) = edit {
+        val o = it.optJSONObject(INTERNAL) ?: JSONObject().also { n -> it.put(INTERNAL, n) }
+        o.put(key, v?.toString() ?: "")
+    }
 
     companion object {
         private const val INTERNAL = "_app"
@@ -82,11 +102,13 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
         private fun dir(context: Context) = File(context.filesDir, "records").apply { mkdirs() }
         private fun file(context: Context, id: String) = File(dir(context), "$id.json")
 
+        fun exists(context: Context, id: String) = file(context, id).exists()
+
         fun load(context: Context, id: String): SessionRecord? = try {
             val f = file(context, id)
             if (f.exists()) SessionRecord(id, JSONObject(f.readText())) else null
         } catch (e: Exception) {
-            ErrorLog.problem("Could not read the record of $id: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_read_record, id, e.message), e)
             null
         }
 
@@ -126,10 +148,10 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
                 .put("events", JSONArray())
                 .put("pieces", JSONArray())
                 .put("notes", JSONArray()
-                    .put("All times are given twice: in UTC (ending in Z) and in the phone's local time with its offset from UTC.")
+                    .put("All times are in ISO 8601 format and given twice: in UTC (ending in Z) and in the phone's local time with its offset from UTC. epoch_ms is milliseconds since 1970-01-01 UTC.")
                     .put("Each SHA-256 value was computed on the phone by QuickRecord right after the piece was closed and before any other app could see it. If a file still has the same SHA-256 today, it has not been changed by even one byte.")
                     .put("previous_sha256 links each piece to the one before it, so a missing, swapped or reordered piece can be noticed.")
-                    .put("container_creation_time_utc is the time Android's recorder wrote inside the video file. Android writes the moment the piece was closed (its end), in UTC, as the MP4 format requires. Some players show it without converting to local time."))
+                    .put("container_creation_time_utc is the creation time inside the file: the moment the piece began, in UTC, to the second, as the MP4 format (ISO/IEC 14496-12) requires. QuickRecord set it when the piece was closed, before computing its SHA-256. Some players show it without converting to local time."))
             return SessionRecord(id, j)
         }
 
@@ -149,6 +171,19 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
 
     /** Writes both copies. Call from a background thread. */
     fun save(context: Context) {
+        val certificate = Signer.certificateSha256()
+        if (certificate != null) edit {
+            it.put("signature", JSONObject()
+                .put("file", "REC_$id.json.sig")
+                .put("algorithm", Signer.ALGORITHM)
+                .put("certificate_sha256", certificate)
+                .put("note", "A separate file signs this whole file with a key kept in the phone's secure hardware. The certificate is in every evidence export."))
+        }
+        savePrivate(context)
+        writePublic(context)
+    }
+
+    private fun savePrivate(context: Context) {
         val text: String = read { it.toString(2) }
         try {
             val f = file(context, id)
@@ -159,27 +194,58 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
                 tmp.delete()
             }
         } catch (e: Exception) {
-            ErrorLog.problem("Could not save the record of $id: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_save_record, id, e.message), e)
         }
-        writePublic(context)
     }
+
+    /** The record exactly as it is handed over. */
+    fun publicBytes(): ByteArray = publicJson().toString(2).toByteArray()
 
     private fun writePublic(context: Context) {
         val cr = context.contentResolver
-        val body = publicJson().toString(2).toByteArray()
+        val body = publicBytes()
         try {
-            val existing = publicUri
-            if (existing != null && writeTo(cr, existing, body)) return
-            // Never written yet, or deleted by the user: make a new one.
-            val created = insertPublic(cr, "REC_$id.json") ?: return
-            if (writeTo(cr, created, body)) {
-                publicUri = created
-                // Remember where it went (private copy only).
-                file(context, id).writeText(read { it.toString(2) })
+            val uri = writeOrCreate(cr, publicUri, "REC_$id.json", "application/json", body) ?: return
+            val signature = Signer.sign(body)
+            val sigUri = if (signature == null) signatureUri
+                else writeOrCreate(cr, signatureUri, "REC_$id.json.sig", "application/octet-stream", signature)
+            if (uri != publicUri || sigUri != signatureUri) {
+                // Remember where they went (private copy only).
+                publicUri = uri
+                signatureUri = sigUri
+                savePrivate(context)
             }
         } catch (e: Exception) {
-            ErrorLog.problem("Could not write the public record file for $id: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_public_record, id, e.message), e)
         }
+    }
+
+    /** Writes into [existing], or into a new file if there is none yet or the user deleted it. */
+    private fun writeOrCreate(cr: ContentResolver, existing: Uri?, name: String, mime: String, body: ByteArray): Uri? {
+        if (existing != null && writeTo(cr, existing, body)) return existing
+        val created = insertPublic(cr, name, mime) ?: return null
+        return created.takeIf { writeTo(cr, it, body) }
+    }
+
+    /**
+     * Whether the copy in Documents still says the same as the app's own:
+     * null when there is no readable copy to compare.
+     */
+    fun publicCopyUnchanged(context: Context): Boolean? {
+        val uri = publicUri ?: return null
+        return try {
+            val text = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } ?: return null
+            text == publicBytes().decodeToString() || sameJson(text)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun sameJson(text: String): Boolean = try {
+        // Both through the same reader, so only real differences count.
+        JSONObject(text).toString() == JSONObject(publicJson().toString()).toString()
+    } catch (_: Exception) {
+        false
     }
 
     private fun writeTo(cr: ContentResolver, uri: Uri, body: ByteArray): Boolean = try {
@@ -192,11 +258,11 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
         false
     }
 
-    private fun insertPublic(cr: ContentResolver, name: String): Uri? {
+    private fun insertPublic(cr: ContentResolver, name: String, mime: String): Uri? {
         val folder = Prefs.folder
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-            put(MediaStore.MediaColumns.MIME_TYPE, "application/json")
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOCUMENTS + "/" + folder)
         }
         return try {
@@ -207,7 +273,7 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
             try {
                 cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             } catch (e: Exception) {
-                ErrorLog.problem("No place to save the public record file: ${e.message}", e)
+                ErrorLog.problem(english(R.string.log_no_place, e.message), e)
                 null
             }
         }
@@ -215,10 +281,11 @@ class SessionRecord private constructor(val id: String, private val j: JSONObjec
 
     /** Removes the public copy (used when the recording is deleted). */
     fun deletePublic(context: Context) {
-        val uri = publicUri ?: return
-        try {
-            context.contentResolver.delete(uri, null, null)
-        } catch (_: Exception) {
+        for (uri in listOfNotNull(publicUri, signatureUri)) {
+            try {
+                context.contentResolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
         }
     }
 }
@@ -246,82 +313,80 @@ object Evidence {
         return sb.toString()
     }
 
-    private const val MP4_EPOCH_OFFSET_S = 2082844800L // 1904-01-01 to 1970-01-01
-
-    /**
-     * Reads (never writes) the creation time inside an MP4 file's "mvhd" box.
-     * Returns epoch milliseconds, or null if it can't be read.
-     */
+    /** The creation time inside an MP4 file, in epoch milliseconds, or null if it can't be read. */
     fun mp4CreationTimeMs(cr: ContentResolver, uri: Uri): Long? = try {
         cr.openFileDescriptor(uri, "r")?.let { pfd ->
-            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { stream ->
-                val ch = stream.channel
-                val moov = findBox(ch, 0, ch.size(), "moov") ?: return@use null
-                val mvhd = findBox(ch, moov.first, moov.second, "mvhd") ?: return@use null
-                val head = ByteBuffer.allocate(20)
-                ch.read(head, mvhd.first)
-                head.flip()
-                val version = head.get().toInt()
-                head.position(4)
-                val seconds = if (version == 1) head.long else (head.int.toLong() and 0xFFFFFFFFL)
-                if (seconds <= 0) null else (seconds - MP4_EPOCH_OFFSET_S) * 1000
-            }
+            ParcelFileDescriptor.AutoCloseInputStream(pfd).use { Mp4Dates.read(it.channel) }
         }
     } catch (_: Exception) {
         null
     }
 
-    /** Finds a box inside [start, end); returns (payload start, payload end). */
-    private fun findBox(ch: FileChannel, start: Long, end: Long, type: String): Pair<Long, Long>? {
-        var pos = start
-        val hdr = ByteBuffer.allocate(16)
-        while (pos + 8 <= end) {
-            hdr.clear()
-            hdr.limit(8)
-            if (ch.read(hdr, pos) < 8) return null
-            hdr.flip()
-            var size = hdr.int.toLong() and 0xFFFFFFFFL
-            val t = ByteArray(4).also { hdr.get(it) }.toString(Charsets.US_ASCII)
-            var headerLen = 8L
-            if (size == 1L) {
-                val ext = ByteBuffer.allocate(8)
-                if (ch.read(ext, pos + 8) < 8) return null
-                ext.flip()
-                size = ext.long
-                headerLen = 16
-            } else if (size == 0L) {
-                size = end - pos
+    /** Dates a just closed piece by the moment it began. Only ever called before it's fingerprinted. */
+    fun dateFromStart(cr: ContentResolver, uri: Uri, startedMs: Long) {
+        try {
+            cr.openFileDescriptor(uri, "rw")?.use { pfd ->
+                // Two views of the same open file; closing pfd closes both.
+                Mp4Dates.write(FileInputStream(pfd.fileDescriptor).channel, startedMs, FileOutputStream(pfd.fileDescriptor).channel)
             }
-            if (size < headerLen || pos + size > end) return null
-            if (t == type) return Pair(pos + headerLen, pos + size)
-            pos += size
+        } catch (e: Exception) {
+            android.util.Log.w(ErrorLog.TAG, "Kept the recorder's own date", e) // still a valid date: the end
         }
-        return null
     }
 
     // ---- Verify ----
 
-    data class Check(val file: String, val result: String, val ok: Boolean)
+    class Check(val file: Msg, val result: Msg, val ok: Boolean) {
+        constructor(file: String, result: Msg, ok: Boolean) : this(Msg.raw(file), result, ok)
+    }
 
-    /** Re-fingerprints every piece and compares with the record. Slow for big files. */
+    private fun match(session: Library.Session): PieceCheck.Match = PieceCheck.match(
+        session.pieces.map { PieceCheck.Present(it.name, it.index) },
+        session.record?.recordedPieces() ?: emptyList(),
+    )
+
+    /** What only the record can tell: pieces that are gone, and a broken chain. */
+    private fun recordChecks(session: Library.Session, missing: List<PieceCheck.Recorded>, dir: String = ""): List<Check> {
+        val recorded = session.record?.recordedPieces() ?: return emptyList()
+        val out = missing.map { Check(dir + it.file, Msg(R.string.check_missing, it.index), false) }
+            .toMutableList()
+        if (recorded.size > 1) {
+            val chain = Msg(R.string.check_chain, dir)
+            val broken = PieceCheck.brokenChainAt(recorded)
+            out += if (broken == null) Check(chain, Msg(R.string.check_chain_ok), true)
+                else Check(chain, Msg(R.string.check_chain_broken, broken), false)
+        }
+        return out
+    }
+
+    /**
+     * Re-fingerprints every piece and compares with the record, and checks
+     * that no piece is missing. Slow for big files.
+     */
     fun verify(context: Context, session: Library.Session, progress: (Float) -> Unit): List<Check> {
         val cr = context.contentResolver
-        val expected = session.record?.pieceHashes() ?: emptyMap()
+        val match = match(session)
         val total = session.pieces.sumOf { it.size }.coerceAtLeast(1)
         var done = 0L
-        return session.pieces.map { p ->
+        val checks = session.pieces.map { p ->
             try {
                 val actual = sha256(cr, p.uri) { n -> done += n; progress(done.toFloat() / total) }
-                val want = expected[p.name]
+                val want = match.entries[p.name]?.sha256
                 when {
-                    want.isNullOrEmpty() -> Check(p.name, "No fingerprint on record. Today's SHA-256: $actual", false)
-                    want == actual -> Check(p.name, "Unchanged since it was recorded", true)
-                    else -> Check(p.name, "CHANGED: the file is not the same as when it was recorded", false)
+                    want.isNullOrEmpty() -> Check(p.name, Msg(R.string.check_no_hash_today, actual), false)
+                    want == actual -> Check(p.name, Msg(R.string.check_ok), true)
+                    else -> Check(p.name, Msg(R.string.check_changed), false)
                 }
             } catch (e: Exception) {
-                Check(p.name, "Could not read the file: ${e.message}", false)
+                Check(p.name, Msg(R.string.check_unreadable, e.message), false)
             }
         }
+        val copy = when (session.record?.publicCopyUnchanged(context)) {
+            true -> listOf(Check("REC_${session.id}.json", Msg(R.string.check_copy_ok), true))
+            false -> listOf(Check("REC_${session.id}.json", Msg(R.string.check_copy_changed), false))
+            null -> emptyList()
+        }
+        return checks + recordChecks(session, match.missing) + copy
     }
 
     // ---- Export ----
@@ -356,16 +421,20 @@ object Evidence {
         var done = 0L
         val checks = ArrayList<Check>()
         val sums = StringBuilder()
+        var signed = false
         try {
             cr.openOutputStream(out, "w")!!.use { os ->
                 ZipOutputStream(os.buffered(1 shl 20)).use { zip ->
                     zip.setLevel(Deflater.NO_COMPRESSION) // video is already compressed
                     for (session in sessions) {
                         val dir = if (single) "" else "${session.id}/"
-                        val expected = session.record?.pieceHashes() ?: emptyMap()
+                        val match = match(session)
                         for (p in session.pieces) {
                             val path = dir + p.name
-                            zip.putNextEntry(ZipEntry(path))
+                            zip.putNextEntry(ZipEntry(path).apply {
+                                // In UTC, so it stays right when unzipped in another time zone.
+                                if (p.modifiedMs > 0) lastModifiedTime = FileTime.fromMillis(p.modifiedMs)
+                            })
                             val md = MessageDigest.getInstance("SHA-256")
                             cr.openInputStream(p.uri)!!.use { input ->
                                 val buf = ByteArray(1 shl 20)
@@ -381,24 +450,38 @@ object Evidence {
                             zip.closeEntry()
                             val actual = hex(md.digest())
                             sums.append(actual).append("  ").append(path).append('\n')
-                            val want = expected[p.name]
+                            val want = match.entries[p.name]?.sha256
                             checks += when {
-                                want.isNullOrEmpty() -> Check(path, "no fingerprint on record", false)
-                                want == actual -> Check(path, "matches the record", true)
-                                else -> Check(path, "DOES NOT match the record", false)
+                                want.isNullOrEmpty() -> Check(path, Msg(R.string.check_no_hash), false)
+                                want == actual -> Check(path, Msg(R.string.check_match), true)
+                                else -> Check(path, Msg(R.string.check_no_match), false)
                             }
                         }
+                        checks += recordChecks(session, match.missing, dir)
                         session.record?.let { record ->
+                            val body = record.publicBytes()
                             zip.putNextEntry(ZipEntry("${dir}REC_${session.id}.json"))
-                            zip.write(record.publicJson().toString(2).toByteArray())
+                            zip.write(body)
                             zip.closeEntry()
+                            Signer.sign(body)?.let { signature ->
+                                signed = true
+                                zip.putNextEntry(ZipEntry("${dir}REC_${session.id}.json.sig"))
+                                zip.write(signature)
+                                zip.closeEntry()
+                            }
                         }
+                    }
+                    val certificates = if (signed) Signer.certificatesPem() else null
+                    if (certificates != null) {
+                        zip.putNextEntry(ZipEntry("SIGNING_CERTIFICATE.pem"))
+                        zip.write(certificates.toByteArray())
+                        zip.closeEntry()
                     }
                     zip.putNextEntry(ZipEntry("SHA256SUMS.txt"))
                     zip.write(sums.toString().toByteArray())
                     zip.closeEntry()
                     zip.putNextEntry(ZipEntry("HOW_TO_VERIFY.txt"))
-                    zip.write(howToVerify(sessions, checks).toByteArray())
+                    zip.write(howToVerify(sessions, checks, certificates != null).toByteArray())
                     zip.closeEntry()
                 }
             }
@@ -417,7 +500,7 @@ object Evidence {
         return ExportResult(where, checks.all { it.ok }, checks)
     }
 
-    private fun howToVerify(sessions: List<Library.Session>, checks: List<Check>): String {
+    private fun howToVerify(sessions: List<Library.Session>, checks: List<Check>, signed: Boolean): String {
         val now = System.currentTimeMillis()
         val single = sessions.size == 1
         return buildString {
@@ -430,15 +513,27 @@ object Evidence {
             appendLine("- The video or audio pieces of each recording, unchanged.")
             appendLine("- REC_<recording>.json: the evidence record written while recording (times, device, location, fingerprints), where one exists.")
             appendLine("- SHA256SUMS.txt: the SHA-256 fingerprint of every piece, computed while this package was made.")
+            if (signed) {
+                appendLine("- REC_<recording>.json.sig: the signature of that record, made with a key kept in the phone's secure hardware.")
+                appendLine("- SIGNING_CERTIFICATE.pem: the certificate that belongs to that key, then the ones that vouch for it.")
+            }
             appendLine()
             appendLine("Check when packing")
-            for (c in checks) appendLine("- ${c.file}: ${c.result}")
+            for (c in checks) appendLine("- ${c.file.english()}: ${c.result.english()}")
             appendLine()
             appendLine("How to check the files yourself")
             appendLine("A SHA-256 fingerprint changes completely if even one byte of a file changes.")
             appendLine("Linux / macOS:  sha256sum -c SHA256SUMS.txt   (macOS: shasum -a 256 -c SHA256SUMS.txt)")
             appendLine("Windows (PowerShell):  Get-FileHash <file> -Algorithm SHA256")
             appendLine("Then compare each value with \"sha256\" for the same file in its REC_<recording>.json.")
+            if (signed) {
+                appendLine()
+                appendLine("How to check the signature of a record (with OpenSSL)")
+                appendLine("openssl x509 -in SIGNING_CERTIFICATE.pem -pubkey -noout > key.pem")
+                appendLine("openssl dgst -sha256 -verify key.pem -signature REC_<recording>.json.sig REC_<recording>.json")
+                appendLine("\"Verified OK\" means the record, with every fingerprint in it, is exactly what was signed by the phone that holds this key.")
+                appendLine("To be sure which phone that is, compare the certificate with one exported directly from the phone.")
+            }
         }
     }
 }

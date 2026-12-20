@@ -4,7 +4,7 @@
 
 Every recording is saved in crash-safe pieces, fingerprinted, and documented, so you can show later that it hasn't been changed.
 
-Built for **GrapheneOS** and Android 14 or newer (double-press power needs Android 16). No internet access, no accounts, no tracking.
+Built for **GrapheneOS** and Android 14 or newer (double-press power needs Android 16). In English and Hebrew. No internet access, no accounts, no tracking.
 
 Made in Israel 🇮🇱
 
@@ -20,21 +20,27 @@ Made in Israel 🇮🇱
 
 **Record safely**
 - **Crash-safe pieces:** long recordings are saved as files of about 5 minutes each (you choose the length), one straight after the other with no gap. If the phone crashes or the battery dies, only the last few minutes are at risk.
+- **Keeps going:** if the camera can't start, or another app takes it halfway, QuickRecord goes on with sound only.
+- **Ready again at once:** a new recording can start while the last one is still being fingerprinted.
+- **Unlock to stop (optional):** on the lock screen, stopping or pausing asks for your PIN or fingerprint, so someone holding your phone can't end the recording.
 - **Safety stops:** stops and saves before the battery dies or the storage fills up, or after a time you choose.
+- **Starts on a low battery too:** it records in pieces of about a minute, so very little can be lost, and stops at 2%. You can turn this off.
 - **Silent notification** with Stop, Pause and Light buttons.
 - **Discreet mode:** no vibration, and the notification and tile just say "QuickRecord".
 
 **Evidence you can rely on**
 - **Fingerprints:** a SHA-256 fingerprint of every file, taken the moment it's saved, before any other app can touch it. If even one byte changes later, the fingerprint no longer matches.
-- **Chained pieces:** each piece records the fingerprint of the one before, so a missing or swapped piece is noticed.
+- **Chained pieces:** each piece records the fingerprint of the one before, and Verify reports any piece that is missing, changed or out of order.
+- **Signed records:** each evidence record is signed with a key kept in the phone's secure hardware, so an edited record is noticed.
 - **Evidence record:** a small file for each recording, with when it started and ended (in UTC and local time), where, which phone and system version, the settings used, pauses, and how it ended.
-- **Verify:** checks any time that the files are unchanged.
+- **Verify:** checks any time that the files are unchanged and complete.
 - **Export evidence:** the videos, their records and a list of fingerprints in one zip, ready to share or archive. Several recordings can go in one zip.
 - **Untouched files:** recordings are never altered after they are sealed.
 
 **Your recordings**
 - **A list with thumbnails:** play, share, rename, verify, export or delete.
 - **Select several:** press and hold to select, then export, verify, share or delete them together.
+- **Delete old recordings** (off by default): deletes recordings by themselves after 7 days to a year. After you turn it on, nothing is deleted for about a day.
 - **Location** (optional) is saved inside the video and its record.
 
 **Quality you choose**
@@ -96,7 +102,12 @@ File names look like `VID_20261125_220512_p01.mp4`: the date and time recording 
 
 ### Dates and times
 
-Each file's date in the gallery is the moment that piece began. Its evidence record lists every start and end time twice: in UTC and in the phone's local time with its offset, for example `2026-11-25T22:05:12+02:00`. It also records the time zone and whether the phone's clock was set automatically. Recordings are never altered after they are sealed.
+- **In the evidence record:** every time is in ISO 8601 format, to the millisecond, and given twice: in UTC (`2026-11-25T20:05:12.345Z`) and in the phone's local time with its offset (`2026-11-25T22:05:12.345+02:00`). The record also has the time zone and whether the phone's clock was set automatically.
+- **Inside the video:** the creation time is the moment that piece began, in UTC, as the MP4 standard (ISO/IEC 14496-12) requires. Galleries sort by it. Android's recorder writes the end instead, so QuickRecord corrects it when it closes the piece, before the fingerprint is taken. Recordings made before version 4.0 show the end.
+- **In file names:** the phone's local time when recording started.
+- **In exports:** each file keeps its date, stored in UTC.
+
+Recordings are never altered after they are fingerprinted.
 
 ### Checking the fingerprints yourself
 
@@ -110,6 +121,17 @@ Get-FileHash <file> -Algorithm SHA256    # Windows PowerShell
 
 Every file should say **OK**, and match the `sha256` values in its `REC_….json` record.
 
+### Checking the signature of a record
+
+Each record has a signature next to it (`REC_….json.sig`), and every export includes `SIGNING_CERTIFICATE.pem`. With OpenSSL:
+
+```
+openssl x509 -in SIGNING_CERTIFICATE.pem -pubkey -noout > key.pem
+openssl dgst -sha256 -verify key.pem -signature REC_….json.sig REC_….json
+```
+
+**Verified OK** means the record, with every fingerprint in it, is exactly what was signed with that key. The key is made on the phone and can't be copied out of it. Uninstalling QuickRecord deletes the key; signatures already made can still be checked with the certificate. To be sure which phone signed, compare the certificate with one exported directly from that phone.
+
 > QuickRecord helps show that a recording hasn't changed and when, where and with which phone it was made. Whether a court accepts a recording depends on the country and the case; this isn't legal advice.
 
 ## Privacy
@@ -119,15 +141,23 @@ Every file should say **OK**, and match the `sha256` values in its `REC_….json
 - **Nothing is backed up or transferred** to other devices.
 - **Permissions:** camera, microphone, notifications, location (optional), NFC (only so QuickRecord can be the "wallet" for double-press power; it never pays), the volume-button accessibility service (optional), media access (optional, only to show recordings made before a reinstall), and the Sensors permission on GrapheneOS (for landscape videos).
 
+## Language
+
+QuickRecord follows your phone's language, in English or Hebrew. To choose another one: **Settings › Help › Language**. The log, evidence records and exports are always in English, so they read the same for everyone.
+
+The texts are in `app/src/main/res/values/` (English) and `values-iw/` (Hebrew).
+
 ## Problems and ideas
 
 Open an issue: **[Report a problem](https://github.com/yair-654/quickrecord/issues)** (also under Settings › Help in the app).
 
-The app keeps a log under **Settings › Help › Log**, which helps explain what went wrong.
+The app keeps a log under **Settings › Help › Log**, which helps explain what went wrong. Tap **Copy** there to paste it into a report.
+
+**Updates:** **Settings › Help › Check for updates** opens the latest release in your browser. The app itself never goes online.
 
 ## Building
 
-Every push to `main` builds a signed release APK with GitHub Actions (Actions tab › latest run › **QuickRecord-apk**). Pushing a `v*` tag also creates a GitHub Release with the APK attached.
+Run the tests with `gradle :app:testDebugUnitTest`. Every push to `main` runs them and builds a signed release APK with GitHub Actions (Actions tab › latest run › **QuickRecord-apk**). Pushing a `v*` tag also creates a GitHub Release with the APK attached; without your signing key it stops instead.
 
 Signing uses four repository secrets: `QR_KEYSTORE_BASE64`, `QR_KEYSTORE_PASSWORD`, `QR_KEY_ALIAS` and `QR_KEY_PASSWORD`.
 

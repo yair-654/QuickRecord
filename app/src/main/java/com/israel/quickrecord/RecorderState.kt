@@ -2,6 +2,7 @@ package com.israel.quickrecord
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -10,11 +11,7 @@ import androidx.compose.runtime.setValue
 
 enum class RecStatus { IDLE, STARTING, RECORDING, PAUSED, STOPPING }
 
-enum class RecMode(val label: String) {
-    VIDEO_AUDIO("Video and sound"),
-    VIDEO("Video, no sound"),
-    AUDIO("Sound only"),
-}
+enum class RecMode { VIDEO_AUDIO, VIDEO, AUDIO }
 
 /**
  * The one shared picture of what the recorder is doing. Written only by
@@ -31,6 +28,8 @@ object RecorderState {
     /** What is being recorded, for example "1080p · 30 fps · Back camera". */
     var summary by mutableStateOf("")
         private set
+    // The next three are SystemClock.elapsedRealtime() times, so a change of
+    // the phone's clock doesn't disturb the timer.
     var startedAtMs by mutableLongStateOf(0L)
         private set
     /** Time spent paused so far, so the timer can leave it out. */
@@ -44,6 +43,12 @@ object RecorderState {
         private set
     var torchAvailable by mutableStateOf(false)
         private set
+    /**
+     * Recordings that have ended but are still being fingerprinted. A new
+     * recording can start meanwhile, so this is separate from [status].
+     */
+    var saving by mutableIntStateOf(0)
+        private set
 
     /** Thread-safe copy of [status] for code that is not on the main thread. */
     @Volatile var statusNow: RecStatus = RecStatus.IDLE
@@ -51,7 +56,7 @@ object RecorderState {
 
     val isActive get() = statusNow == RecStatus.RECORDING || statusNow == RecStatus.PAUSED
 
-    fun elapsedMs(now: Long = System.currentTimeMillis()): Long {
+    fun elapsedMs(now: Long = SystemClock.elapsedRealtime()): Long {
         if (startedAtMs == 0L) return 0
         val pausedNow = if (status == RecStatus.PAUSED && pausedAtMs > 0) now - pausedAtMs else 0
         return (now - startedAtMs - pausedTotalMs - pausedNow).coerceAtLeast(0)
@@ -62,7 +67,7 @@ object RecorderState {
             val before = status
             Editor.block()
             statusNow = status
-            if (before != status) QRTileService.stateChanged(App.instance)
+            if (before != status) QRTileService.stateChanged()
         }
         if (Looper.myLooper() == Looper.getMainLooper()) run.run() else main.post(run)
     }
@@ -83,6 +88,8 @@ object RecorderState {
             }
             RecorderState.pausedAtMs = 0
         }
+        fun savingStarted() { RecorderState.saving++ }
+        fun savingEnded() { RecorderState.saving = (RecorderState.saving - 1).coerceAtLeast(0) }
         fun piece(n: Int) { RecorderState.piece = n }
         fun torch(available: Boolean, on: Boolean) {
             RecorderState.torchAvailable = available

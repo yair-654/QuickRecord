@@ -26,11 +26,13 @@ import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.Surface
 import com.israel.quickrecord.ui.MainActivity
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
@@ -40,7 +42,8 @@ import java.util.concurrent.Executors
  * Threads:
  *  - every camera and recorder step runs on one thread ([rec]), in order;
  *  - closing, fingerprinting and publishing finished pieces runs on another
- *    ([sealer]), also in order, so the recording never waits for it;
+ *    ([sealer]), also in order, so the recording never waits for it, and a
+ *    new recording can start while the last one is still being fingerprinted;
  *  - [RecorderState] is updated on the main thread.
  *
  * A recording is saved in pieces: when a piece reaches its size (about the
@@ -60,11 +63,21 @@ class RecordService : Service() {
         private const val NOTIF_ID = 7
         private const val MAX_FILE_BYTES = 3_800_000_000L // MP4 files must stay under 4 GB
         private const val MIN_PIECE_BYTES = 20_000_000L
+        private const val MIN_SOUND_PIECE_BYTES = 500_000L
+        private const val LOW_BATTERY_PIECE_MINUTES = 1
+        /** How long the camera gets to start. Shorter when sound can be recorded instead. */
         private const val START_TIMEOUT_MS = 12_000L
+        private const val START_TIMEOUT_WITH_SOUND_MS = 6_000L
         private const val MONITOR_MS = 10_000L
         private const val MAX_LOCATION_AGE_TO_EMBED_MS = 10 * 60_000L
 
         @Volatile private var lastSessionId = ""
+
+        /** Sessions being recorded or still being fingerprinted. */
+        private val live: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** True while the recorder still writes this session's record, so nothing else may change it. */
+        fun isLive(sessionId: String) = sessionId in live
 
         fun start(context: Context, source: String) {
             context.startForegroundService(
@@ -76,7 +89,7 @@ class RecordService : Service() {
             try {
                 context.startService(Intent(context, RecordService::class.java).setAction(action).putExtra(EXTRA_SOURCE, source))
             } catch (e: Exception) {
-                ErrorLog.problem("Could not reach the recorder: ${e.message}", e)
+                ErrorLog.problem(english(R.string.log_no_recorder, e.message), e)
             }
         }
     }
@@ -109,6 +122,8 @@ class RecordService : Service() {
         val autoStopMinutes: Int,
         val minFreeBytes: Long,
         val batteryStop: Int,
+        /** The battery percentage if it was too low for a normal start, else 0. */
+        val lowBattery: Int,
         val discreet: Boolean,
         val source: String,
     )
@@ -120,6 +135,8 @@ class RecordService : Service() {
         var request: CaptureRequest.Builder? = null
         var recorder: MediaRecorder? = null
         var recorderStarted = false
+        /** The camera was given up on (or lost): late camera callbacks are ignored. */
+        var soundOnly = false
         var config: VideoConfig? = null
         var attempts: List<VideoConfig> = emptyList()
         var attempt = 0
@@ -136,11 +153,8 @@ class RecordService : Service() {
         var torchOn = false
         var location: Location? = null
         var locationSignal: CancellationSignal? = null
-        var startedMs = 0L
-        var pausedTotalMs = 0L
-        var pausedAtMs = 0L
+        val clock = RecordingClock()
         var stopping = false
-        var savedPieces = 0
     }
 
     private lateinit var thread: HandlerThread
@@ -148,7 +162,12 @@ class RecordService : Service() {
     private val exec = Executor { r -> rec.post(r) }
     private val sealer = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var session: Session? = null
+    @Volatile private var session: Session? = null
+
+    // Main thread only.
+    private var lastStartId = 0
+    /** Ended recordings this service is still fingerprinting. */
+    private var sealing = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -159,6 +178,7 @@ class RecordService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val source = intent?.getStringExtra(EXTRA_SOURCE) ?: "unknown"
         when (intent?.action) {
             ACTION_START -> handleStart(source)
@@ -166,7 +186,7 @@ class RecordService : Service() {
             ACTION_PAUSE -> rec.post { pause() }
             ACTION_RESUME -> rec.post { resume() }
             ACTION_TORCH -> rec.post { toggleTorch() }
-            else -> if (RecorderState.statusNow == RecStatus.IDLE) stopSelf()
+            else -> finishIfDone()
         }
         return START_NOT_STICKY
     }
@@ -176,21 +196,22 @@ class RecordService : Service() {
         // service anyway, finish and save what we have before the thread ends.
         val done = java.util.concurrent.CountDownLatch(1)
         rec.post {
-            if (session != null) stopRecording("the recording service was stopped by Android")
+            if (session != null) stopRecording(Msg(R.string.why_android))
+            sealer.shutdown() // already queued sealing still runs to the end
             done.countDown()
         }
         try { done.await(3, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
         thread.quitSafely()
-        sealer.shutdown() // already queued sealing still runs to the end
         super.onDestroy()
     }
 
-    private fun stopReason(source: String) = when (source) {
-        Recorder.SOURCE_TILE -> "stopped with the Quick Settings tile"
-        Recorder.SOURCE_BUTTON -> "stopped with the volume button shortcut"
-        Recorder.SOURCE_NOTIFICATION -> "stopped from the notification"
-        Recorder.SOURCE_APP -> "stopped in the app"
-        else -> "stopped"
+    private fun stopReason(source: String): Msg = when (source) {
+        Recorder.SOURCE_TILE -> Msg(R.string.why_tile)
+        Recorder.SOURCE_BUTTON -> Msg(R.string.why_volume)
+        Recorder.SOURCE_POWER -> Msg(R.string.why_power)
+        Recorder.SOURCE_NOTIFICATION -> Msg(R.string.why_notification)
+        Recorder.SOURCE_APP -> Msg(R.string.why_app)
+        else -> Msg(R.string.why_stopped)
     }
 
     // ------------------------------------------------------------------
@@ -207,13 +228,6 @@ class RecordService : Service() {
             }
             return
         }
-        val problem = Recorder.precheck(this)
-        if (problem != null) {
-            ErrorLog.problem(problem)
-            Haptics.failed(this)
-            stopSelf()
-            return
-        }
         val plan = buildPlan(source)
         var types = 0
         if (plan.wantVideo) types = types or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -222,9 +236,18 @@ class RecordService : Service() {
             startForeground(NOTIF_ID, notification(null), types)
             currentTypes = types
         } catch (e: Exception) {
-            ErrorLog.problem("Android did not allow the recording to start: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_android_refused, e.message), e)
             Haptics.failed(this)
-            stopSelf()
+            finishIfDone()
+            return
+        }
+        // Only after startForeground: Android ends an app whose service stops
+        // before that. (Every way to start also checks this beforehand.)
+        val problem = Recorder.precheck(this)
+        if (problem != null) {
+            ErrorLog.problem(problem)
+            Haptics.failed(this)
+            finishIfDone()
             return
         }
         RecorderState.update { status(RecStatus.STARTING) }
@@ -236,7 +259,10 @@ class RecordService : Service() {
     private fun buildPlan(source: String): Plan {
         val cam = Recorder.hasCamera(this)
         val mic = Recorder.hasMic(this) && Prefs.sound
-        if (!cam) ErrorLog.notice("The camera isn't allowed, so QuickRecord is recording sound only.")
+        if (!cam) ErrorLog.notice(english(R.string.log_no_camera_permission))
+        val battery = Recorder.battery(this)
+        val percent = Recorder.batteryPercent(this)
+        if (battery.low && battery.start) ErrorLog.notice(english(R.string.log_low_battery, percent))
         val h = Prefs.resolution
         val fps = Prefs.fps
         val codec = Prefs.codec
@@ -247,12 +273,13 @@ class RecordService : Service() {
             wanted = VideoConfig(Prefs.videoWidth(h), h, fps, codec, Prefs.videoBitrate(h, fps, codec, Prefs.quality)),
             stabilization = Prefs.stabilization,
             torch = Prefs.torchAtStart,
-            pieceMinutes = Prefs.pieceMinutes,
+            pieceMinutes = if (battery.low) LOW_BATTERY_PIECE_MINUTES else Prefs.pieceMinutes,
             folder = Prefs.folder,
             location = Prefs.location && Locations.permitted(this),
             autoStopMinutes = Prefs.autoStopMinutes,
             minFreeBytes = Prefs.minFreeMb * 1_000_000L,
-            batteryStop = Prefs.batteryStopPercent,
+            batteryStop = battery.stopAt,
+            lowBattery = if (battery.low) percent else 0,
             discreet = Prefs.discreet,
             source = source,
         )
@@ -262,13 +289,19 @@ class RecordService : Service() {
     private fun begin(plan: Plan) {
         var now = System.currentTimeMillis()
         var id = Times.fileStamp(now)
-        if (id == lastSessionId) { now += 1000; id = Times.fileStamp(now) }
+        // A name is used once. Local time can repeat: when the clocks go back, or in another time zone.
+        while (id == lastSessionId || SessionRecord.exists(this, id)) { now += 1000; id = Times.fileStamp(now) }
         lastSessionId = id
+        live += id
 
         val record = SessionRecord.create(this, id, now, plan.source)
         val s = Session(id, plan, record)
         session = s
-        rec.postDelayed(startWatchdog, START_TIMEOUT_MS)
+        rec.postDelayed(startWatchdog, startTimeoutMs(plan))
+
+        if (plan.lowBattery > 0) {
+            record.addNote("The battery was at ${plan.lowBattery}% when recording began, so it was saved in pieces of about a minute.")
+        }
 
         s.deviceOrientation = Orientation.read(this, 400)
 
@@ -298,10 +331,18 @@ class RecordService : Service() {
         if (plan.wantVideo) openCamera(s) else startAudioOnly(s)
     }
 
+    private fun startTimeoutMs(plan: Plan) =
+        if (plan.wantVideo && plan.wantAudio) START_TIMEOUT_WITH_SOUND_MS else START_TIMEOUT_MS
+
     private val startWatchdog = Runnable {
         val s = session ?: return@Runnable
-        if (!s.recorderStarted && !s.stopping) fail(s, "The camera did not start within ${START_TIMEOUT_MS / 1000} seconds.")
+        if (!s.recorderStarted && !s.stopping && !s.soundOnly) {
+            cameraUnavailable(s, Msg(R.string.cam_no_start, startTimeoutMs(s.plan) / 1000))
+        }
     }
+
+    /** The camera's answer came too late: the session ended or went on without it. */
+    private fun cameraNotWanted(s: Session) = session !== s || s.stopping || s.soundOnly
 
     // ------------------------------------------------------------------
     // Camera
@@ -310,57 +351,56 @@ class RecordService : Service() {
     private fun openCamera(s: Session) {
         try {
             val cm = getSystemService(CameraManager::class.java)
-            val id = CameraPlan.findCamera(cm, s.plan.facing) ?: return cameraUnavailable(s, "No camera was found")
+            val id = CameraPlan.findCamera(cm, s.plan.facing) ?: return cameraUnavailable(s, Msg(R.string.cam_none))
             val chars = cm.getCameraCharacteristics(id)
             s.sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
             s.isFront = chars.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
             s.stabilizationAvailable = CameraPlan.stabilizationAvailable(chars)
             s.torchAvailable = CameraPlan.torchAvailable(chars)
             s.attempts = CameraPlan.attempts(chars, s.plan.wanted)
-            if (s.attempts.isEmpty()) return cameraUnavailable(s, "This camera can't record video with any setting QuickRecord knows")
+            if (s.attempts.isEmpty()) return cameraUnavailable(s, Msg(R.string.cam_no_setting))
             if (s.attempts.first() != s.plan.wanted) {
-                ErrorLog.notice("This camera can't record ${s.plan.wanted.label}. Using ${s.attempts.first().label} instead.")
+                ErrorLog.notice(english(R.string.log_other_setting, s.plan.wanted.label, s.attempts.first().label))
             }
             s.chars = chars
             cm.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
-                    if (session !== s || s.stopping) { camera.close(); return }
+                    if (cameraNotWanted(s)) { camera.close(); return }
                     s.camera = camera
                     configure(s)
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
                     camera.close()
-                    if (session !== s || s.stopping) return
+                    if (cameraNotWanted(s)) return
                     s.camera = null
-                    if (!s.recorderStarted) cameraUnavailable(s, "The camera is being used by another app")
-                    else stopRecording("the camera was taken by another app or turned off",
-                        "The camera was taken by another app or turned off, so the recording was stopped and saved.")
+                    if (!s.recorderStarted) cameraUnavailable(s, Msg(R.string.cam_in_use))
+                    else cameraLost(s, Msg(R.string.cam_taken))
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
                     camera.close()
-                    if (session !== s || s.stopping) return
+                    if (cameraNotWanted(s)) return
                     s.camera = null
                     val why = when (error) {
                         CameraDevice.StateCallback.ERROR_CAMERA_IN_USE,
-                        CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE -> "The camera is being used by another app"
-                        CameraDevice.StateCallback.ERROR_CAMERA_DISABLED -> "The camera is turned off for apps on this phone"
-                        else -> "The camera stopped working (error $error)"
+                        CameraDevice.StateCallback.ERROR_MAX_CAMERAS_IN_USE -> Msg(R.string.cam_in_use)
+                        CameraDevice.StateCallback.ERROR_CAMERA_DISABLED -> Msg(R.string.cam_off)
+                        else -> Msg(R.string.cam_error, error)
                     }
                     if (!s.recorderStarted) cameraUnavailable(s, why)
-                    else stopRecording("camera error $error", "$why. The recording was stopped and saved.")
+                    else cameraLost(s, why)
                 }
             }, rec)
         } catch (e: SecurityException) {
-            cameraUnavailable(s, "Android did not allow the camera")
+            cameraUnavailable(s, Msg(R.string.cam_not_allowed))
         } catch (e: Exception) {
-            cameraUnavailable(s, "The camera could not be opened (${e.message})")
+            cameraUnavailable(s, Msg(R.string.cam_not_opened, e.message))
         }
     }
 
     /** Video is impossible: record sound only if allowed, otherwise give up. */
-    private fun cameraUnavailable(s: Session, why: String) {
+    private fun cameraUnavailable(s: Session, why: Msg) {
         closeCamera(s)
         try { s.recorder?.release() } catch (_: Exception) {}
         s.recorder = null
@@ -368,27 +408,28 @@ class RecordService : Service() {
         s.current = null
         s.config = null
         s.nextIndex = 1
+        s.soundOnly = true
         if (s.plan.wantAudio) {
-            ErrorLog.problem("$why. Recording sound only.")
-            s.record.addNote("$why, so this recording has sound only.")
+            ErrorLog.problem(english(R.string.log_sound_only, why))
+            s.record.addNote("${why.english()}, so this recording has sound only.")
             startAudioOnly(s)
         } else {
-            fail(s, "$why, and sound recording is off or not allowed, so nothing could be recorded.")
+            fail(s, Msg(R.string.cam_nothing, why))
         }
     }
 
     private fun configure(s: Session) {
         val cam = s.camera ?: return
         val cfg = s.attempts.getOrNull(s.attempt)
-            ?: return cameraUnavailable(s, "The camera could not record with any of the settings tried")
+            ?: return cameraUnavailable(s, Msg(R.string.cam_tried_all))
         val piece = newPiece(s, video = true)
-            ?: return fail(s, "Could not create a file to record into. Is the storage full?")
+            ?: return fail(s, Msg(R.string.no_file))
         val recorder = try {
             videoRecorder(s, cfg, piece)
         } catch (e: Exception) {
             discard(piece)
             s.nextIndex = piece.index
-            ErrorLog.notice("Recording at ${cfg.label} didn't work here (${e.message}); trying the next setting.")
+            ErrorLog.notice(english(R.string.log_next_setting, cfg.label, e.message))
             s.attempt++
             return configure(s)
         }
@@ -404,25 +445,25 @@ class RecordService : Service() {
                 exec,
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(cs: CameraCaptureSession) {
-                        if (session !== s || s.stopping) { cs.close(); return }
+                        if (cameraNotWanted(s)) { cs.close(); return }
                         s.capture = cs
                         startStreaming(s)
                     }
 
                     override fun onConfigureFailed(cs: CameraCaptureSession) {
                         cs.close()
-                        if (session !== s || s.stopping) return
-                        retryNext(s, "the camera could not be set up for ${cfg.label}")
+                        if (cameraNotWanted(s)) return
+                        retryNext(s, Msg(R.string.retry_setup, cfg.label))
                     }
                 }
             ))
         } catch (e: Exception) {
-            retryNext(s, "the camera could not be set up for ${cfg.label} (${e.message})")
+            retryNext(s, Msg(R.string.retry_setup_error, cfg.label, e.message))
         }
     }
 
-    private fun retryNext(s: Session, why: String) {
-        ErrorLog.notice("Trying another setting: $why.")
+    private fun retryNext(s: Session, why: Msg) {
+        ErrorLog.notice(english(R.string.log_retry, why))
         try { s.capture?.close() } catch (_: Exception) {}
         s.capture = null
         try { s.recorder?.release() } catch (_: Exception) {}
@@ -458,7 +499,7 @@ class RecordService : Service() {
             recordingStarted(s, if (s.plan.wantAudio) RecMode.VIDEO_AUDIO else RecMode.VIDEO)
         } catch (e: Exception) {
             try { cs.stopRepeating() } catch (_: Exception) {}
-            retryNext(s, "the recording could not start at ${cfg.label} (${e.message})")
+            retryNext(s, Msg(R.string.retry_start, cfg.label, e.message))
         }
     }
 
@@ -482,11 +523,11 @@ class RecordService : Service() {
         if (s.isFront) (s.sensorOrientation - s.deviceOrientation + 360) % 360
         else (s.sensorOrientation + s.deviceOrientation) % 360
 
-    private fun pieceBytes(s: Session, totalBitrate: Int): Long {
+    private fun pieceBytes(s: Session, totalBitrate: Int, min: Long = MIN_PIECE_BYTES): Long {
         val minutes = s.plan.pieceMinutes
         if (minutes <= 0) return MAX_FILE_BYTES
         val bytes = totalBitrate.toLong() / 8 * minutes * 60
-        return bytes.coerceIn(MIN_PIECE_BYTES, MAX_FILE_BYTES)
+        return bytes.coerceIn(min, MAX_FILE_BYTES)
     }
 
     private fun videoRecorder(s: Session, cfg: VideoConfig, piece: Piece): MediaRecorder {
@@ -512,8 +553,8 @@ class RecordService : Service() {
                 total += Prefs.AUDIO_BITRATE_VIDEO
             }
             r.setMaxFileSize(pieceBytes(s, total))
-            r.setOnInfoListener { _, what, _ -> rec.post { onInfo(s, what) } }
-            r.setOnErrorListener { _, what, extra -> rec.post { onRecorderError(s, what, extra) } }
+            r.setOnInfoListener { mr, what, _ -> rec.post { onInfo(s, mr, what) } }
+            r.setOnErrorListener { mr, what, extra -> rec.post { onRecorderError(s, mr, what, extra) } }
             r.prepare()
             return r
         } catch (e: Exception) {
@@ -523,8 +564,14 @@ class RecordService : Service() {
     }
 
     private fun startAudioOnly(s: Session) {
+        val problem = startAudioPiece(s)
+        if (problem != null) fail(s, problem) else recordingStarted(s, RecMode.AUDIO)
+    }
+
+    /** Starts recording sound into a new piece. Returns what went wrong, or null. */
+    private fun startAudioPiece(s: Session): Msg? {
         val piece = newPiece(s, video = false)
-            ?: return fail(s, "Could not create a file to record into. Is the storage full?")
+            ?: return Msg(R.string.no_file)
         val r = MediaRecorder(this)
         try {
             r.setAudioSource(MediaRecorder.AudioSource.MIC)
@@ -535,31 +582,94 @@ class RecordService : Service() {
             r.setAudioChannels(1)
             r.setAudioSamplingRate(48_000)
             r.setAudioEncodingBitRate(Prefs.AUDIO_BITRATE_ONLY)
-            r.setMaxFileSize(pieceBytes(s, Prefs.AUDIO_BITRATE_ONLY))
-            r.setOnInfoListener { _, what, _ -> rec.post { onInfo(s, what) } }
-            r.setOnErrorListener { _, what, extra -> rec.post { onRecorderError(s, what, extra) } }
+            r.setMaxFileSize(pieceBytes(s, Prefs.AUDIO_BITRATE_ONLY, MIN_SOUND_PIECE_BYTES))
+            r.setOnInfoListener { mr, what, _ -> rec.post { onInfo(s, mr, what) } }
+            r.setOnErrorListener { mr, what, extra -> rec.post { onRecorderError(s, mr, what, extra) } }
             r.prepare()
             r.start()
         } catch (e: Exception) {
             try { r.release() } catch (_: Exception) {}
             discard(piece)
-            return fail(s, "The microphone could not be started (${e.message}).")
+            return Msg(R.string.mic_failed, e.message)
         }
         s.recorder = r
         s.recorderStarted = true
         s.current = piece
         piece.startedMs = System.currentTimeMillis()
-        recordingStarted(s, RecMode.AUDIO)
+        return null
     }
 
-    private fun onInfo(s: Session, what: Int) {
-        if (session !== s || s.stopping) return
+    /**
+     * The camera went away in the middle of a recording. The video so far is
+     * closed and saved, and the same recording goes on with sound only.
+     */
+    private fun cameraLost(s: Session, why: Msg) {
+        if (!s.plan.wantAudio) {
+            return stopRecording(Msg(R.string.why_camera_stopped, why), Msg(R.string.log_stopped_saved, why))
+        }
+        val now = System.currentTimeMillis()
+        val cleanly = closeRecorder(s)
+        closeCamera(s)
+        s.next?.let { discard(it) }
+        s.next = null
+        s.current?.let { old ->
+            old.endedMs = now
+            s.nextIndex = old.index + 1
+            seal(s, old, cleanly)
+        }
+        s.current = null
+        s.soundOnly = true
+        s.config = null
+        s.request = null
+        s.torchOn = false
+        s.torchAvailable = false
+        s.record.addEvent(now, "Video ended: ${why.english()}")
+        val problem = startAudioPiece(s)
+        if (problem != null) {
+            return stopRecording(Msg(R.string.why_no_sound_alone),
+                Msg(R.string.log_no_sound_alone, why, problem))
+        }
+        if (s.clock.isPaused) try { s.recorder?.pause() } catch (_: Exception) {}
+        s.mode = RecMode.AUDIO
+        val piece = s.current?.index ?: 1
+        s.record.addEvent(System.currentTimeMillis(), "Piece $piece started (sound only)")
+        s.record.addNote("${why.english()} during the recording. From piece $piece on there is sound only.")
+        ErrorLog.problem(english(R.string.log_sound_goes_on, why))
+        Haptics.failed(this)
+        RecorderState.update {
+            mode(RecMode.AUDIO)
+            summary(tr(R.string.sound_only_lost))
+            piece(piece)
+            torch(false, false)
+        }
+        updateNotification()
+    }
+
+    /** Stops and releases the recorder. False if its last file was not closed properly. */
+    private fun closeRecorder(s: Session): Boolean {
+        val r = s.recorder ?: return true
+        s.recorder = null
+        var cleanly = true
+        if (s.recorderStarted) {
+            try {
+                r.stop()
+            } catch (e: Exception) {
+                cleanly = false
+                ErrorLog.problem(english(R.string.log_bad_close, e.message), e)
+            }
+        }
+        try { r.release() } catch (_: Exception) {}
+        return cleanly
+    }
+
+    private fun onInfo(s: Session, from: MediaRecorder, what: Int) {
+        if (session !== s || s.stopping || s.recorder !== from) return
         when (what) {
             MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_APPROACHING -> {
                 if (s.next != null) return
                 val cur = s.current ?: return
                 val n = newPiece(s, cur.isVideo) ?: run {
-                    ErrorLog.problem("Could not create the next piece. The recording will stop when this piece is full.")
+                    ErrorLog.problem(english(R.string.log_next_piece))
                     return
                 }
                 try {
@@ -568,7 +678,7 @@ class RecordService : Service() {
                 } catch (e: Exception) {
                     discard(n)
                     s.nextIndex--
-                    ErrorLog.problem("Could not prepare the next piece: ${e.message}", e)
+                    ErrorLog.problem(english(R.string.log_next_piece_error, e.message), e)
                 }
             }
             MediaRecorder.MEDIA_RECORDER_INFO_NEXT_OUTPUT_FILE_STARTED -> {
@@ -585,17 +695,17 @@ class RecordService : Service() {
                 updateNotification()
             }
             MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED ->
-                stopRecording("a piece reached the largest allowed file size and the next one could not be started",
-                    "The recording stopped because the next piece could not be started.")
+                stopRecording(Msg(R.string.why_max_size),
+                    Msg(R.string.log_max_size))
             MediaRecorder.MEDIA_RECORDER_INFO_MAX_DURATION_REACHED ->
-                stopRecording("the recorder's time limit was reached")
+                stopRecording(Msg(R.string.why_max_time))
         }
     }
 
-    private fun onRecorderError(s: Session, what: Int, extra: Int) {
-        if (session !== s || s.stopping) return
-        stopRecording("recorder error $what/$extra",
-            "The recorder reported an error ($what/$extra). The recording was stopped and saved.")
+    private fun onRecorderError(s: Session, from: MediaRecorder, what: Int, extra: Int) {
+        if (session !== s || s.stopping || s.recorder !== from) return
+        stopRecording(Msg(R.string.why_recorder_error, "$what/$extra"),
+            Msg(R.string.log_recorder_error, "$what/$extra"))
     }
 
     // ------------------------------------------------------------------
@@ -605,10 +715,12 @@ class RecordService : Service() {
     private fun recordingStarted(s: Session, m: RecMode) {
         rec.removeCallbacks(startWatchdog)
         s.mode = m
-        s.startedMs = s.current?.startedMs ?: System.currentTimeMillis()
+        val startedMs = s.current?.startedMs ?: System.currentTimeMillis()
+        val startedElapsed = SystemClock.elapsedRealtime()
+        s.clock.start(startedElapsed)
         val cfg = s.config
         s.record.edit { j ->
-            j.put("started", SessionRecord.moment(s.startedMs).put("elapsed_realtime_ms", android.os.SystemClock.elapsedRealtime()))
+            j.put("started", SessionRecord.moment(startedMs).put("elapsed_realtime_ms", startedElapsed))
             j.put("recording", JSONObject()
                 .put("mode", when (m) {
                     RecMode.VIDEO_AUDIO -> "video and sound"
@@ -629,18 +741,17 @@ class RecordService : Service() {
                 .put("piece_length_minutes", s.plan.pieceMinutes)
                 .put("folder", "${if (m == RecMode.AUDIO) Environment.DIRECTORY_RECORDINGS else Environment.DIRECTORY_MOVIES}/${s.plan.folder}"))
         }
-        s.record.addEvent(s.startedMs, "Recording started")
+        s.record.addEvent(startedMs, "Recording started")
         sealer.execute { s.record.save(this) }
 
         val line = when (m) {
-            RecMode.AUDIO -> "Sound only"
+            RecMode.AUDIO -> tr(R.string.sound_only)
             else -> buildString {
                 append(cfg?.label ?: "")
-                append(if (s.isFront) " · Front camera" else " · Back camera")
-                if (m == RecMode.VIDEO) append(" · No sound")
+                append(if (s.isFront) tr(R.string.sum_front) else tr(R.string.sum_back))
+                if (m == RecMode.VIDEO) append(tr(R.string.sum_no_sound))
             }
         }
-        val startAt = s.startedMs
         val torchAv = s.torchAvailable && m != RecMode.AUDIO
         val torchNow = s.torchOn
         val newMode = m
@@ -648,7 +759,7 @@ class RecordService : Service() {
             status(RecStatus.RECORDING)
             mode(newMode)
             summary(line)
-            started(startAt)
+            started(startedElapsed)
             piece(1)
             torch(torchAv, torchNow)
         }
@@ -664,16 +775,16 @@ class RecordService : Service() {
             if (s.stopping) return
             val free = Sizes.freeBytes()
             if (free in 0 until s.plan.minFreeBytes) {
-                stopRecording("storage was almost full (${Sizes.bytes(free)} left)",
-                    "Storage is almost full (${Sizes.bytes(free)} left), so the recording was stopped and saved.")
+                stopRecording(Msg(R.string.why_storage, Sizes.bytes(free)),
+                    Msg(R.string.log_storage, Sizes.bytes(free)))
                 return
             }
             val bm = getSystemService(BatteryManager::class.java)
             if (bm != null && s.plan.batteryStop > 0) {
                 val pct = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 if (pct in 1..s.plan.batteryStop && !bm.isCharging) {
-                    stopRecording("the battery reached $pct%",
-                        "The battery reached $pct%, so the recording was stopped and saved before the phone could die.")
+                    stopRecording(Msg(R.string.why_battery, pct),
+                        Msg(R.string.log_battery, pct))
                     return
                 }
             }
@@ -683,7 +794,7 @@ class RecordService : Service() {
 
     private val autoStop = Runnable {
         val s = session ?: return@Runnable
-        stopRecording("the automatic stop after ${s.plan.autoStopMinutes} minutes")
+        stopRecording(Msg(R.string.why_auto_stop, s.plan.autoStopMinutes))
     }
 
     private fun pause() {
@@ -692,14 +803,15 @@ class RecordService : Service() {
         try {
             s.recorder?.pause()
         } catch (e: Exception) {
-            ErrorLog.problem("Could not pause: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_pause_failed, e.message), e)
             return
         }
         val now = System.currentTimeMillis()
-        s.pausedAtMs = now
+        val elapsed = SystemClock.elapsedRealtime()
+        s.clock.pause(elapsed)
         s.record.addEvent(now, "Paused")
-        RecorderState.update { status(RecStatus.PAUSED); paused(now) }
-        updateNotification(paused = true)
+        RecorderState.update { status(RecStatus.PAUSED); paused(elapsed) }
+        updateNotification()
     }
 
     private fun resume() {
@@ -708,14 +820,14 @@ class RecordService : Service() {
         try {
             s.recorder?.resume()
         } catch (e: Exception) {
-            ErrorLog.problem("Could not resume: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_resume_failed, e.message), e)
             return
         }
         val now = System.currentTimeMillis()
-        if (s.pausedAtMs > 0) s.pausedTotalMs += now - s.pausedAtMs
-        s.pausedAtMs = 0
+        val elapsed = SystemClock.elapsedRealtime()
+        s.clock.resume(elapsed)
         s.record.addEvent(now, "Resumed")
-        RecorderState.update { status(RecStatus.RECORDING); resumed(now) }
+        RecorderState.update { status(RecStatus.RECORDING); resumed(elapsed) }
         updateNotification()
     }
 
@@ -731,9 +843,9 @@ class RecordService : Service() {
             s.torchOn = on
             s.record.addEvent(System.currentTimeMillis(), if (on) "Light turned on" else "Light turned off")
             RecorderState.update { torch(true, on) }
-            updateNotification(paused = s.pausedAtMs > 0)
+            updateNotification()
         } catch (e: Exception) {
-            ErrorLog.problem("Could not switch the light: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_light_failed, e.message), e)
         }
     }
 
@@ -741,18 +853,16 @@ class RecordService : Service() {
     // Stop
     // ------------------------------------------------------------------
 
-    private fun fail(s: Session, why: String) {
+    private fun fail(s: Session, why: Msg) {
         if (s.stopping) return
         Haptics.failed(this)
-        stopRecording("failed: $why", why, failed = true)
+        stopRecording(Msg(R.string.why_failed, why), why, failed = true)
     }
 
     /** On the rec thread. [problem] goes to the log. */
-    private fun stopRecording(reason: String, problem: String? = null, failed: Boolean = false) {
+    private fun stopRecording(reason: Msg, problem: Msg? = null, failed: Boolean = false) {
         val s = session ?: run {
-            // Nothing running. (While the last pieces are being sealed the
-            // status is STOPPING: leave it alone, sealing finishes the service.)
-            if (RecorderState.statusNow == RecStatus.IDLE) main.post { finishService(false) }
+            main.post { finishIfDone() } // nothing running
             return
         }
         if (s.stopping) return
@@ -762,20 +872,12 @@ class RecordService : Service() {
         rec.removeCallbacks(autoStop)
         s.locationSignal?.cancel()
         RecorderState.update { status(RecStatus.STOPPING) }
-        if (problem != null) ErrorLog.problem(problem)
+        if (problem != null) ErrorLog.problem(problem.english())
 
         val now = System.currentTimeMillis()
-        var cleanly = true
-        val r = s.recorder
-        if (r != null && s.recorderStarted) {
-            try {
-                r.stop()
-            } catch (e: Exception) {
-                cleanly = false
-            }
-        }
-        try { r?.release() } catch (_: Exception) {}
-        s.recorder = null
+        val elapsed = SystemClock.elapsedRealtime()
+        val recordedMs = s.clock.recordedMs(elapsed)
+        val cleanly = closeRecorder(s)
         closeCamera(s)
         s.next?.let { discard(it) }
         s.next = null
@@ -789,37 +891,66 @@ class RecordService : Service() {
                 discard(last)
             }
         }
-        if (s.pausedAtMs > 0) s.record.addEvent(now, "Resumed (by stopping)")
+        if (s.clock.isPaused) s.record.addEvent(now, "Stopped while paused")
         session = null
+
+        // The camera and microphone are free and the file is closed: a new
+        // recording may start now, while this one is still being fingerprinted.
+        val started = s.recorderStarted
+        main.post {
+            sealing++
+            RecorderState.update { reset(); savingStarted() }
+            updateNotification()
+        }
+        if (started && !failed) {
+            if (cleanly) Haptics.stopped(this) else Haptics.failed(this)
+        }
 
         val record = s.record
         sealer.execute {
-            val pieces = record.read { it.getJSONArray("pieces").length() }
-            val anySaved = pieces > 0
-            if (anySaved) {
-                record.edit { j ->
-                    j.put("status", if (failed) "failed" else "complete")
-                    j.put("ended", SessionRecord.moment(now))
-                    j.put("end_reason", reason)
-                    j.put("recorded_duration_ms", (now - s.startedMs - s.pausedTotalMs).coerceAtLeast(0))
+            try {
+                val anySaved = record.read { it.getJSONArray("pieces").length() } > 0
+                if (anySaved) {
+                    record.edit { j ->
+                        j.put("status", if (failed) "failed" else "complete")
+                        j.put("ended", SessionRecord.moment(now).put("elapsed_realtime_ms", elapsed))
+                        j.put("end_reason", reason.english())
+                        j.put("recorded_duration_ms", recordedMs)
+                    }
+                    record.addEvent(now, "Recording ended: ${reason.english()}")
+                    record.save(this)
+                } else {
+                    // Nothing was recorded: leave no empty record behind.
+                    record.deletePublic(this)
+                    SessionRecord.deleteLocal(this, record.id)
                 }
-                record.addEvent(now, "Recording ended: $reason")
-                record.save(this)
-            } else {
-                // Nothing was recorded: leave no empty record behind.
-                record.deletePublic(this)
-                SessionRecord.deleteLocal(this, record.id)
+            } catch (e: Exception) {
+                ErrorLog.problem(english(R.string.log_finish_record, record.id, e.message), e)
+            } finally {
+                live -= record.id
+                App.background.execute { Library.autoDelete(applicationContext) }
+                main.post {
+                    sealing--
+                    RecorderState.update { savingEnded() }
+                    finishIfDone()
+                }
             }
-            main.post { finishService(anySaved && !failed) }
         }
     }
 
-    /** On the main thread. */
-    private fun finishService(saved: Boolean) {
-        RecorderState.update { reset() }
-        if (saved) Haptics.stopped(this)
+    /**
+     * On the main thread. Ends the service once nothing is being recorded or
+     * fingerprinted. [stopSelfResult] with the last start leaves it running if
+     * a new recording was asked for in the meantime.
+     */
+    private fun finishIfDone() {
+        if (RecorderState.statusNow != RecStatus.IDLE) return
+        if (sealing > 0) {
+            updateNotification()
+            return
+        }
         try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
-        stopSelf()
+        stopSelfResult(lastStartId)
     }
 
     // ------------------------------------------------------------------
@@ -854,7 +985,7 @@ class RecordService : Service() {
             s.nextIndex = index + 1
             Piece(index, uri, pfd, name, video)
         } catch (e: Exception) {
-            ErrorLog.problem("Could not create $name: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_create_failed, name, e.message), e)
             null
         }
     }
@@ -887,21 +1018,21 @@ class RecordService : Service() {
                 }
             } catch (_: Exception) { null } ?: p.name
 
+            if (cleanly) Evidence.dateFromStart(cr, p.uri, p.startedMs) // before the fingerprint, never after
+
             var hash: String? = null
             var hashError: String? = null
             try {
                 hash = Evidence.sha256(cr, p.uri)
             } catch (e: Exception) {
                 hashError = e.message
-                ErrorLog.problem("Could not fingerprint $actualName: ${e.message}", e)
+                ErrorLog.problem(english(R.string.log_hash_failed, actualName, e.message), e)
             }
             val containerMs = Evidence.mp4CreationTimeMs(cr, p.uri)
             try {
                 cr.update(p.uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-                // Galleries sort by this: make it the moment the piece began.
-                cr.update(p.uri, ContentValues().apply { put(MediaStore.MediaColumns.DATE_TAKEN, p.startedMs) }, null, null)
             } catch (e: Exception) {
-                ErrorLog.problem("Could not finish saving $actualName: ${e.message}", e)
+                ErrorLog.problem(english(R.string.log_save_failed, actualName, e.message), e)
             }
             val prev = record.lastHash()
             val folder = (if (p.isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_RECORDINGS) + "/" + s.plan.folder
@@ -925,7 +1056,6 @@ class RecordService : Service() {
                         "The recorder reported a problem while closing this piece. It was kept, but it may not play fully."))
             }
             record.save(this)
-            s.savedPieces++
         }
     }
 
@@ -933,8 +1063,8 @@ class RecordService : Service() {
     // Notification
     // ------------------------------------------------------------------
 
-    private fun updateNotification(paused: Boolean = false) {
-        val n = notification(session, paused)
+    private fun updateNotification() {
+        val n = notification(session)
         try {
             getSystemService(NotificationManager::class.java).notify(NOTIF_ID, n)
         } catch (_: Exception) {
@@ -947,10 +1077,14 @@ class RecordService : Service() {
             Intent(this, RecordService::class.java).setAction(action).putExtra(EXTRA_SOURCE, Recorder.SOURCE_NOTIFICATION),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), label, pi).build()
+        return Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(this, icon), label, pi)
+            // "Unlock to stop": on the lock screen Android asks for the PIN first.
+            .setAuthenticationRequired(Prefs.unlockToStop && (action == ACTION_STOP || action == ACTION_PAUSE))
+            .build()
     }
 
-    private fun notification(s: Session?, paused: Boolean = false): Notification {
+    private fun notification(s: Session?): Notification {
+        val paused = s?.clock?.isPaused == true
         val discreet = s?.plan?.discreet ?: Prefs.discreet
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -966,31 +1100,32 @@ class RecordService : Service() {
 
         val running = s != null && s.recorderStarted && !s.stopping
         if (!running) {
-            b.setContentTitle(if (discreet) "QuickRecord" else "Starting…").setShowWhen(false)
+            val saving = s == null && RecorderState.statusNow == RecStatus.IDLE && sealing > 0
+            b.setContentTitle(if (discreet) "QuickRecord" else if (saving) tr(R.string.saving) else tr(R.string.starting)).setShowWhen(false)
             return b.build()
         }
         val mode = s.mode
         if (discreet) {
-            b.setContentTitle("QuickRecord").setContentText(if (paused) "Paused" else "Active")
+            b.setContentTitle("QuickRecord").setContentText(if (paused) tr(R.string.paused) else tr(R.string.active))
         } else {
-            b.setContentTitle(if (paused) "Paused" else "Recording")
+            b.setContentTitle(if (paused) tr(R.string.paused) else tr(R.string.recording))
             val parts = ArrayList<String>()
-            if (mode == RecMode.AUDIO) parts += "Sound only" else s.config?.let { parts += it.label }
-            if (mode == RecMode.VIDEO) parts += "no sound"
-            if (s.nextIndex > 2) parts += "piece ${s.nextIndex - 1}"
+            if (mode == RecMode.AUDIO) parts += tr(R.string.sound_only) else s.config?.let { parts += it.label }
+            if (mode == RecMode.VIDEO) parts += tr(R.string.no_sound)
+            s.current?.let { if (it.index > 1) parts += tr(R.string.piece_n, it.index) }
             b.setContentText(parts.joinToString(" · "))
         }
         if (paused) {
             b.setShowWhen(false)
         } else {
             // The timer counts from this moment, so it leaves out paused time.
-            b.setWhen(s.startedMs + s.pausedTotalMs).setUsesChronometer(true).setShowWhen(true)
+            b.setWhen(System.currentTimeMillis() - s.clock.recordedMs(SystemClock.elapsedRealtime())).setUsesChronometer(true).setShowWhen(true)
         }
-        b.addAction(action(R.drawable.ic_stop, "Stop", ACTION_STOP, 1))
-        b.addAction(if (paused) action(R.drawable.ic_play, "Resume", ACTION_RESUME, 2)
-                    else action(R.drawable.ic_pause, "Pause", ACTION_PAUSE, 2))
+        b.addAction(action(R.drawable.ic_stop, tr(R.string.stop), ACTION_STOP, 1))
+        b.addAction(if (paused) action(R.drawable.ic_play, tr(R.string.resume), ACTION_RESUME, 2)
+                    else action(R.drawable.ic_pause, tr(R.string.pause), ACTION_PAUSE, 2))
         if (s.torchAvailable && mode != RecMode.AUDIO) {
-            b.addAction(action(R.drawable.ic_torch, if (s.torchOn) "Light off" else "Light on", ACTION_TORCH, 3))
+            b.addAction(action(R.drawable.ic_torch, if (s.torchOn) tr(R.string.light_off) else tr(R.string.light_on), ACTION_TORCH, 3))
         }
         return b.build()
     }

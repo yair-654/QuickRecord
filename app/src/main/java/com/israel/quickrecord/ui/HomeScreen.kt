@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.drawable.Icon
+import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -53,7 +54,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
+import com.israel.quickrecord.english
+import com.israel.quickrecord.tr
 import com.israel.quickrecord.AppState
 import com.israel.quickrecord.ButtonState
 import com.israel.quickrecord.ErrorLog
@@ -77,10 +81,10 @@ fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, o
     val status = RecorderState.status
     val active = status == RecStatus.RECORDING || status == RecStatus.PAUSED
 
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(status) {
         while (true) {
-            now = System.currentTimeMillis()
+            now = SystemClock.elapsedRealtime()
             delay(if (active) 250 else 5_000)
         }
     }
@@ -93,11 +97,11 @@ fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, o
         Text("QuickRecord", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp))
         Text(
             when (status) {
-                RecStatus.IDLE -> "Ready to record"
-                RecStatus.STARTING -> "Starting…"
-                RecStatus.RECORDING -> "Recording"
-                RecStatus.PAUSED -> "Paused"
-                RecStatus.STOPPING -> "Saving and fingerprinting…"
+                RecStatus.IDLE -> if (RecorderState.saving > 0) tr(R.string.ready_saving) else tr(R.string.ready_to_record)
+                RecStatus.STARTING -> tr(R.string.starting)
+                RecStatus.RECORDING -> tr(R.string.recording)
+                RecStatus.PAUSED -> tr(R.string.paused)
+                RecStatus.STOPPING -> tr(R.string.saving)
             },
             style = MaterialTheme.typography.bodyLarge,
             color = if (active) RecordRed else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -107,7 +111,7 @@ fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, o
         Gap(36)
         RecordButton(status) {
             when (status) {
-                RecStatus.IDLE -> Recorder.startFromApp(ctx)
+                RecStatus.IDLE -> Recorder.startFromWindow(ctx, Recorder.SOURCE_APP)
                 RecStatus.RECORDING, RecStatus.PAUSED -> Recorder.stop(ctx, Recorder.SOURCE_APP)
                 else -> {}
             }
@@ -121,7 +125,7 @@ fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, o
         )
         Text(
             if (active) {
-                RecorderState.summary + (if (RecorderState.piece > 1) " · piece ${RecorderState.piece}" else "")
+                RecorderState.summary + (if (RecorderState.piece > 1) " · " + tr(R.string.piece_n, RecorderState.piece) else "")
             } else {
                 plannedSummary(ctx)
             },
@@ -137,13 +141,13 @@ fun HomeScreen(pad: PaddingValues, openPower: () -> Unit, openLog: () -> Unit, o
                 }) {
                     Ico(if (status == RecStatus.PAUSED) R.drawable.ic_play else R.drawable.ic_pause, tint = MaterialTheme.colorScheme.onSecondaryContainer, size = 18)
                     RowGap()
-                    Text(if (status == RecStatus.PAUSED) "Resume" else "Pause")
+                    Text(if (status == RecStatus.PAUSED) tr(R.string.resume) else tr(R.string.pause))
                 }
                 if (RecorderState.torchAvailable && RecorderState.mode != RecMode.AUDIO) {
                     FilledTonalButton(onClick = { RecordService.send(ctx, RecordService.ACTION_TORCH, Recorder.SOURCE_APP) }) {
                         Ico(R.drawable.ic_torch, tint = MaterialTheme.colorScheme.onSecondaryContainer, size = 18)
                         RowGap()
-                        Text(if (RecorderState.torchOn) "Light off" else "Light on")
+                        Text(if (RecorderState.torchOn) tr(R.string.light_off) else tr(R.string.light_on))
                     }
                 }
             }
@@ -162,11 +166,11 @@ private fun plannedSummary(ctx: Context): String {
     Prefs.version // redraw when settings change
     val cam = ctx.granted(Manifest.permission.CAMERA)
     val mic = ctx.granted(Manifest.permission.RECORD_AUDIO) && Prefs.sound
-    if (!cam) return if (mic) "Sound only (the camera isn't allowed)" else "Nothing can be recorded yet"
+    if (!cam) return if (mic) tr(R.string.plan_sound_only) else tr(R.string.plan_nothing)
     return buildString {
-        append("${Prefs.resolution}p · ${Prefs.fps} fps · ")
-        append(if (Prefs.camera == "front") "Front camera" else "Back camera")
-        if (!mic) append(" · No sound")
+        append(tr(R.string.plan_video, Prefs.resolution, Prefs.fps))
+        append(if (Prefs.camera == "front") tr(R.string.front_camera) else tr(R.string.back_camera))
+        if (!mic) append(tr(R.string.sum_no_sound))
     }
 }
 
@@ -194,7 +198,7 @@ private fun RecordButton(status: RecStatus, onClick: () -> Unit) {
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                 .border(6.dp, ring, CircleShape)
                 .clickable(enabled = !busy, onClick = onClick)
-                .semantics { contentDescription = if (active) "Stop recording" else "Start recording" },
+                .semantics { contentDescription = if (active) tr(R.string.stop_recording) else tr(R.string.start_recording) },
             contentAlignment = Alignment.Center,
         ) {
             val c = if (busy) RecordRed.copy(alpha = 0.4f) else RecordRed
@@ -213,11 +217,11 @@ private fun ProblemBanner(openLog: () -> Unit) {
             Ico(R.drawable.ic_warning, tint = MaterialTheme.colorScheme.onErrorContainer)
             RowGap(12)
             Column(Modifier.weight(1f)) {
-                Text("Something needs attention", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
-                Text("${Times.niceTime(problem.timeMs)} · ${problem.message}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(tr(R.string.attention), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onErrorContainer)
+                Text("${Times.niceTime(problem.timeMs)} · ${problem.message}", modifier = Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Ltr), color = MaterialTheme.colorScheme.onErrorContainer)
                 Row {
-                    TextButton(onClick = openLog) { Text("Open the log") }
-                    TextButton(onClick = { ErrorLog.dismissRecent() }) { Text("Dismiss") }
+                    TextButton(onClick = openLog) { Text(tr(R.string.open_log)) }
+                    TextButton(onClick = { ErrorLog.dismissRecent() }) { Text(tr(R.string.dismiss)) }
                 }
             }
         }
@@ -242,19 +246,19 @@ private fun SetupCard(openPower: () -> Unit) {
     if (camMic && notif && tile && power && (loc || !Prefs.location)) return
 
     Panel {
-        Text("Finish setting up", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
-        SetupRow(R.drawable.ic_videocam, "Camera and microphone", "Needed to record video and sound.", camMic, "Allow") {
+        Text(tr(R.string.finish_setup), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 4.dp))
+        SetupRow(R.drawable.ic_videocam, tr(R.string.setup_cam), tr(R.string.setup_cam_d), camMic, tr(R.string.allow)) {
             permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
         }
-        SetupRow(R.drawable.ic_info, "Notifications", "Shows a silent Stop and Pause notification while recording.", notif, "Allow") {
+        SetupRow(R.drawable.ic_info, tr(R.string.setup_notif), tr(R.string.setup_notif_d), notif, tr(R.string.allow)) {
             permLauncher.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
         }
-        SetupRow(R.drawable.ic_add, "Quick Settings tile", "Start from the lock screen with one tap.", tile, "Add") {
+        SetupRow(R.drawable.ic_add, tr(R.string.setup_tile), tr(R.string.setup_tile_d), tile, tr(R.string.add)) {
             requestTile(ctx) { refresh++ }
         }
-        SetupRow(R.drawable.ic_lock, "Double-press power", "Start and stop from a dark, locked screen.", power, "Set up", onAction = openPower)
+        SetupRow(R.drawable.ic_lock, tr(R.string.double_press), tr(R.string.setup_power_d), power, tr(R.string.set_up), onAction = openPower)
         if (Prefs.location) {
-            SetupRow(R.drawable.ic_location, "Location (optional)", "Saves where a recording was made. Turn off in Settings if you don't want it.", loc, "Allow") {
+            SetupRow(R.drawable.ic_location, tr(R.string.setup_loc), tr(R.string.setup_loc_d), loc, tr(R.string.allow)) {
                 permLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             }
         }
@@ -269,7 +273,7 @@ private fun SetupRow(icon: Int, title: String, detail: String, done: Boolean, ac
         RowGap(16)
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(if (done) "Done" else detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (done) tr(R.string.done) else detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!done) {
             Spacer(Modifier.width(8.dp))
@@ -293,7 +297,7 @@ private fun requestTile(ctx: Context, done: () -> Unit) {
             done()
         }
     } catch (e: Exception) {
-        ErrorLog.notice("Add the tile by hand: swipe down twice, tap the pencil, and drag QuickRecord up.")
+        ErrorLog.notice(english(R.string.tile_by_hand))
     }
 }
 
@@ -308,15 +312,15 @@ private fun StorageCard(now: Long, openRecordings: () -> Unit) {
             IconBadge(R.drawable.ic_storage)
             RowGap(16)
             Column(Modifier.weight(1f)) {
-                Text(if (free >= 0) "${Sizes.bytes(free)} free" else "Storage", style = MaterialTheme.typography.bodyLarge)
+                Text(if (free >= 0) tr(R.string.n_free, Sizes.bytes(free)) else tr(R.string.storage), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "About ${Times.roughMinutes(minutesLeft)} of recording at your settings (${Sizes.bytes(perMin)} per minute)",
+                    tr(R.string.time_left, Times.roughMinutes(minutesLeft), Sizes.bytes(perMin)),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
         Row(Modifier.padding(horizontal = 8.dp)) {
-            TextButton(onClick = openRecordings) { Text("See recordings") }
+            TextButton(onClick = openRecordings) { Text(tr(R.string.see_recordings)) }
         }
     }
 }

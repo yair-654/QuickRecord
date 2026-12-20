@@ -5,7 +5,6 @@ package com.israel.quickrecord.ui
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -42,6 +41,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.israel.quickrecord.tr
 import com.israel.quickrecord.R
 
 @Composable
@@ -187,7 +187,7 @@ fun <T> ChoiceDialog(
                                 Text(c.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                                 if (c.value == recommended) {
                                     Spacer(Modifier.width(8.dp))
-                                    Tag("Recommended")
+                                    Tag(tr(R.string.recommended))
                                 }
                             }
                             if (c.detail != null) {
@@ -198,7 +198,7 @@ fun <T> ChoiceDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.dialog_done)) } },
     )
 }
 
@@ -220,7 +220,7 @@ fun ConfirmDialog(
                 Text(confirm, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr(R.string.cancel)) } },
     )
 }
 
@@ -228,7 +228,7 @@ fun ConfirmDialog(
 @Composable
 fun MadeInIsrael() {
     Text(
-        "Made in Israel 🇮🇱",
+        tr(R.string.made_in_israel),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
         textAlign = TextAlign.Center,
@@ -241,5 +241,3 @@ fun Gap(h: Int = 12) = Spacer(Modifier.height(h.dp))
 
 @Composable
 fun RowGap(w: Int = 8) = Spacer(Modifier.width(w.dp))
-
-val Spaced8 = Arrangement.spacedBy(8.dp)

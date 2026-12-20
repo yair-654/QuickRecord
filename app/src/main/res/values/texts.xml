@@ -1,0 +1,429 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the app. The log, evidence records and exports always use the English ones (see Msg.kt). -->
+<resources>
+    <string name="why_tile">stopped with the Quick Settings tile</string>
+    <string name="why_volume">stopped with the volume button shortcut</string>
+    <string name="why_power">stopped by double-pressing power</string>
+    <string name="why_notification">stopped from the notification</string>
+    <string name="why_app">stopped in the app</string>
+    <string name="why_stopped">stopped</string>
+    <string name="why_android">the recording service was stopped by Android</string>
+    <string name="why_max_size">a piece reached the largest allowed file size and the next one could not be started</string>
+    <string name="why_max_time">the recorder\'s time limit was reached</string>
+    <string name="why_recorder_error">recorder error %1$s</string>
+    <string name="why_storage">storage was almost full (%1$s left)</string>
+    <string name="why_battery">the battery reached %1$s%%</string>
+    <string name="why_auto_stop">the automatic stop after %1$s minutes</string>
+    <string name="why_no_sound_alone">the camera stopped, and sound could not go on alone</string>
+    <string name="why_interrupted">interrupted (the app was stopped while recording)</string>
+    <string name="why_failed">failed: %1$s</string>
+    <string name="why_camera_stopped">the camera stopped: %1$s</string>
+    <string name="cam_no_start">The camera did not start within %1$s seconds</string>
+    <string name="cam_none">No camera was found</string>
+    <string name="cam_no_setting">This camera can\'t record video with any setting QuickRecord knows</string>
+    <string name="cam_in_use">The camera is being used by another app</string>
+    <string name="cam_taken">The camera was taken by another app or turned off</string>
+    <string name="cam_off">The camera is turned off for apps on this phone</string>
+    <string name="cam_error">The camera stopped working (error %1$s)</string>
+    <string name="cam_not_allowed">Android did not allow the camera</string>
+    <string name="cam_not_opened">The camera could not be opened (%1$s)</string>
+    <string name="cam_tried_all">The camera could not record with any of the settings tried</string>
+    <string name="cam_nothing" translatable="false">%1$s, and sound recording is off or not allowed, so nothing could be recorded.</string>
+    <string name="mode_both">video and sound</string>
+    <string name="mode_video">video only</string>
+    <string name="mode_sound">sound only</string>
+    <string name="facing_front">front camera</string>
+    <string name="facing_back">back camera</string>
+    <string name="status_complete">complete</string>
+    <string name="status_interrupted">interrupted</string>
+    <string name="status_failed">failed</string>
+    <string name="status_recording">recording</string>
+    <string name="check_missing">MISSING: piece %1$s was recorded, but the file is no longer on the phone</string>
+    <string name="check_chain">%1$sChain of fingerprints</string>
+    <string name="check_chain_ok">Unbroken: nothing was taken out of the record or reordered</string>
+    <string name="check_chain_broken">BROKEN at piece %1$s: the record was changed, or a piece was taken out of it</string>
+    <string name="check_no_hash_today">No fingerprint on record. Today\'s SHA-256: %1$s</string>
+    <string name="check_ok">Unchanged since it was recorded</string>
+    <string name="check_changed">CHANGED: the file is not the same as when it was recorded</string>
+    <string name="check_unreadable">Could not read the file: %1$s</string>
+    <string name="check_copy_ok">Unchanged since QuickRecord wrote it</string>
+    <string name="check_copy_changed">CHANGED: the copy in Documents was edited. The app\'s own copy is used here and in exports</string>
+    <string name="check_no_hash">no fingerprint on record</string>
+    <string name="check_match">matches the record</string>
+    <string name="check_no_match">DOES NOT match the record</string>
+    <string name="log_sound_only" translatable="false">%1$s. Recording sound only.</string>
+    <string name="log_stopped_saved" translatable="false">%1$s. The recording was stopped and saved.</string>
+    <string name="log_no_sound_alone" translatable="false">%1$s. Going on with sound only didn\'t work: %2$s The video so far was saved.</string>
+    <string name="log_sound_goes_on" translatable="false">%1$s. The video so far was saved, and recording goes on with sound only.</string>
+    <string name="log_max_size" translatable="false">The recording stopped because the next piece could not be started.</string>
+    <string name="log_recorder_error" translatable="false">The recorder reported an error (%1$s). The recording was stopped and saved.</string>
+    <string name="log_storage" translatable="false">Storage is almost full (%1$s left), so the recording was stopped and saved.</string>
+    <string name="log_battery" translatable="false">The battery reached %1$s%%, so the recording was stopped and saved before the phone could die.</string>
+    <string name="log_retry" translatable="false">Trying another setting: %1$s.</string>
+    <string name="retry_setup" translatable="false">the camera could not be set up for %1$s</string>
+    <string name="retry_setup_error" translatable="false">the camera could not be set up for %1$s (%2$s)</string>
+    <string name="retry_start" translatable="false">the recording could not start at %1$s (%2$s)</string>
+    <string name="mic_failed" translatable="false">The microphone could not be started (%1$s).</string>
+    <string name="no_file" translatable="false">Could not create a file to record into. Is the storage full?</string>
+    <string name="log_recovery_failed" translatable="false">Could not check for interrupted recordings: %1$s</string>
+    <string name="log_no_storage" translatable="false">The phone\'s storage isn\'t available, so QuickRecord could not check for interrupted recordings.</string>
+    <string name="log_list_failed" translatable="false">Could not list recordings: %1$s</string>
+    <string name="log_rename_failed" translatable="false">Could not rename %1$s: %2$s</string>
+    <string name="log_delete_failed" translatable="false">Could not delete %1$s: %2$s</string>
+    <string name="log_look_failed" translatable="false">Could not look for interrupted recordings: %1$s</string>
+    <string name="log_cut_off" translatable="false">A recording was cut off (%1$s). It was saved, but this last piece may not play.</string>
+    <string name="log_recover_one_failed" translatable="false">Could not recover %1$s: %2$s</string>
+    <string name="log_old_deleted" translatable="false">Deleted %1$s older than %2$s days, as set in Settings.</string>
+    <string name="log_old_failed" translatable="false">Could not delete old recordings: %1$s</string>
+    <string name="log_tile_failed" translatable="false">The tile could not start the recording: %1$s</string>
+    <string name="log_double_press" translatable="false">Double-press power noticed.</string>
+    <string name="log_no_recorder" translatable="false">Could not reach the recorder: %1$s</string>
+    <string name="log_android_refused" translatable="false">Android did not allow the recording to start: %1$s</string>
+    <string name="log_no_camera_permission" translatable="false">The camera isn\'t allowed, so QuickRecord is recording sound only.</string>
+    <string name="log_low_battery" translatable="false">The battery is only at %1$s%%. Recording anyway, in pieces of about a minute so that very little can be lost.</string>
+    <string name="log_other_setting" translatable="false">This camera can\'t record %1$s. Using %2$s instead.</string>
+    <string name="log_next_setting" translatable="false">Recording at %1$s didn\'t work here (%2$s); trying the next setting.</string>
+    <string name="log_bad_close" translatable="false">The last piece was not closed properly, so it may not play: %1$s</string>
+    <string name="log_next_piece" translatable="false">Could not create the next piece. The recording will stop when this piece is full.</string>
+    <string name="log_next_piece_error" translatable="false">Could not prepare the next piece: %1$s</string>
+    <string name="log_pause_failed" translatable="false">Could not pause: %1$s</string>
+    <string name="log_resume_failed" translatable="false">Could not resume: %1$s</string>
+    <string name="log_light_failed" translatable="false">Could not switch the light: %1$s</string>
+    <string name="log_finish_record" translatable="false">Could not finish the record of %1$s: %2$s</string>
+    <string name="log_create_failed" translatable="false">Could not create %1$s: %2$s</string>
+    <string name="log_hash_failed" translatable="false">Could not fingerprint %1$s: %2$s</string>
+    <string name="log_save_failed" translatable="false">Could not finish saving %1$s: %2$s</string>
+    <string name="log_read_record" translatable="false">Could not read the record of %1$s: %2$s</string>
+    <string name="log_save_record" translatable="false">Could not save the record of %1$s: %2$s</string>
+    <string name="log_public_record" translatable="false">Could not write the public record file for %1$s: %2$s</string>
+    <string name="log_no_place" translatable="false">No place to save the public record file: %1$s</string>
+    <string name="log_cant_sign" translatable="false">Evidence records can\'t be signed on this phone right now: %1$s</string>
+    <string name="log_sign_failed" translatable="false">Could not sign an evidence record: %1$s</string>
+    <string name="pre_no_permission" translatable="false">QuickRecord isn\'t allowed to use the camera or the microphone. Open the app and allow them.</string>
+    <string name="pre_nothing" translatable="false">The camera isn\'t allowed and sound is turned off in Settings, so there is nothing to record.</string>
+    <string name="pre_battery" translatable="false">The battery is at %1$s%%. QuickRecord doesn\'t start at %2$s%% or below, so the recording can\'t be cut off when the phone dies. (Settings › Safety stops)</string>
+    <string name="pre_storage" translatable="false">Only %1$s of storage is free. QuickRecord keeps at least %2$s free. (Settings › Safety stops)</string>
+    <string name="log_window_failed" translatable="false">Could not open the recording window: %1$s</string>
+    <string name="log_start_failed" translatable="false">Could not start recording: %1$s</string>
+    <string name="volume_up">Volume Up</string>
+    <string name="volume_down">Volume Down</string>
+    <string name="confirmed">Confirmed</string>
+    <string name="armed">Double tap noticed: press once more to confirm</string>
+    <string name="ready">Ready</string>
+    <string name="starting">Starting…</string>
+    <string name="recording">Recording</string>
+    <string name="paused">Paused</string>
+    <string name="saving">Saving…</string>
+    <string name="active">Active</string>
+    <string name="sound_only">Sound only</string>
+    <string name="sound_only_lost">Sound only (the camera stopped)</string>
+    <string name="sum_front">" · Front camera"</string>
+    <string name="sum_back">" · Back camera"</string>
+    <string name="sum_no_sound">" · No sound"</string>
+    <string name="no_sound">no sound</string>
+    <string name="piece_n">piece %1$s</string>
+    <string name="stop">Stop</string>
+    <string name="resume">Resume</string>
+    <string name="pause">Pause</string>
+    <string name="light_off">Light off</string>
+    <string name="light_on">Light on</string>
+    <string name="under_minute">under 1 min</string>
+    <string name="n_min">%1$s min</string>
+    <string name="n_hours">%1$s h</string>
+    <string name="n_hours_min">%1$s h %2$s min</string>
+    <string name="volume_buttons">Volume buttons</string>
+    <string name="vb_intro">An optional extra: start and stop with a volume-button gesture. Your volume keeps working: after the gesture, it\'s put back.</string>
+    <string name="vb_before">Before you turn it on</string>
+    <string name="vb_b1">• Works only while the screen is on. With the screen off, use double-press power.</string>
+    <string name="vb_b2">• Needs Accessibility access, which Android treats as a powerful permission. QuickRecord only uses it for the volume buttons.</string>
+    <string name="vb_b3">• Apps installed from a file need one extra step (\"Allow restricted settings\").</string>
+    <string name="vb_s1">1. Turn it on</string>
+    <string name="vb_on">The button shortcut is on</string>
+    <string name="vb_need_ok">Android needs your OK</string>
+    <string name="vb_why">Android only lets an app notice the volume buttons through its Accessibility settings. QuickRecord uses this only for the buttons: it can\'t read your screen or what you type.</string>
+    <string name="vb_how">Tap below, open \"QuickRecord button shortcut\" and switch it on.</string>
+    <string name="vb_open">Open Accessibility settings</string>
+    <string name="vb_restricted">If Android says the setting is restricted (this happens for apps not installed from an app store): open App info, tap ⋮ in the top corner, choose \"Allow restricted settings\", then try again.</string>
+    <string name="vb_app_info">Open App info</string>
+    <string name="vb_s2">2. Choose the gesture</string>
+    <string name="g_down3">Volume Down 3 times</string>
+    <string name="g_down3_d">Three quick presses. Hard to do by accident. Recommended.</string>
+    <string name="g_down2">Volume Down 2 times</string>
+    <string name="g_down2_d">Faster, but easy to do by accident when turning the volume down.</string>
+    <string name="g_up3">Volume Up 3 times</string>
+    <string name="g_up3_d">Three quick presses of Volume Up.</string>
+    <string name="g_alt3">Alternate 3 times</string>
+    <string name="g_alt3_d">Up, Down, Up or Down, Up, Down, quickly. Easy without looking, and very unlikely by accident: nobody changes the volume that way.</string>
+    <string name="g_confirm">Double tap, then confirm</string>
+    <string name="g_confirm_d">Two quick presses of either button, one short buzz, then one more press of the same button within 2 seconds. Safest against pocket presses.</string>
+    <string name="g_either3">Either button 3 times</string>
+    <string name="g_either3_d">Three quick presses of Volume Up, or three of Volume Down: whichever is easier to reach. Mixing them doesn\'t count.</string>
+    <string name="g_up2">Volume Up 2 times</string>
+    <string name="g_up2_d">Faster, easier to do by accident.</string>
+    <string name="g_both">Up and Down together</string>
+    <string name="g_both_d">Press both within a moment of each other. Very hard to do by accident.</string>
+    <string name="g_quick">Quick means each press within about half a second of the last.</string>
+    <string name="s3_try">3. Try it</string>
+    <string name="vb_test">While this screen is open, nothing is recorded: do your gesture and watch it being noticed.</string>
+    <string name="presses">presses</string>
+    <string name="gestures_noticed">gestures noticed</string>
+    <string name="last_press">Last press: %1$s</string>
+    <string name="vb_first">Turn the shortcut on first (step 1).</string>
+    <string name="recommended">Recommended</string>
+    <string name="done">Done</string>
+    <string name="dialog_done">Done</string>
+    <string name="cancel">Cancel</string>
+    <string name="made_in_israel">Made in Israel 🇮🇱</string>
+    <string name="tab_record">Record</string>
+    <string name="tab_recordings">Recordings</string>
+    <string name="tab_settings">Settings</string>
+    <string name="ready_saving">Ready to record · fingerprinting the last one</string>
+    <string name="ready_to_record">Ready to record</string>
+    <string name="plan_sound_only">Sound only (the camera isn\'t allowed)</string>
+    <string name="plan_nothing">Nothing can be recorded yet</string>
+    <string name="plan_video">"%1$sp · %2$s fps · "</string>
+    <string name="front_camera">Front camera</string>
+    <string name="back_camera">Back camera</string>
+    <string name="stop_recording">Stop recording</string>
+    <string name="start_recording">Start recording</string>
+    <string name="attention">Something needs attention</string>
+    <string name="open_log">Open the log</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="finish_setup">Finish setting up</string>
+    <string name="setup_cam">Camera and microphone</string>
+    <string name="setup_cam_d">Needed to record video and sound.</string>
+    <string name="allow">Allow</string>
+    <string name="setup_notif">Notifications</string>
+    <string name="setup_notif_d">Shows a silent Stop and Pause notification while recording.</string>
+    <string name="setup_tile">Quick Settings tile</string>
+    <string name="setup_tile_d">Start from the lock screen with one tap.</string>
+    <string name="add">Add</string>
+    <string name="double_press">Double-press power</string>
+    <string name="setup_power_d">Start and stop from a dark, locked screen.</string>
+    <string name="set_up">Set up</string>
+    <string name="setup_loc">Location (optional)</string>
+    <string name="setup_loc_d">Saves where a recording was made. Turn off in Settings if you don\'t want it.</string>
+    <string name="tile_by_hand" translatable="false">Add the tile by hand: swipe down twice, tap the pencil, and drag QuickRecord up.</string>
+    <string name="n_free">%1$s free</string>
+    <string name="storage">Storage</string>
+    <string name="time_left">About %1$s of recording at your settings (%2$s per minute)</string>
+    <string name="see_recordings">See recordings</string>
+    <string name="log">Log</string>
+    <string name="copy">Copy</string>
+    <string name="clear">Clear</string>
+    <string name="log_empty">Nothing has gone wrong.</string>
+    <string name="log_intro">The last 40 problems and notices. Nothing here leaves the phone.</string>
+    <string name="log_clear_q">Clear the log?</string>
+    <string name="log_clear_d">Removes every entry.</string>
+    <string name="pw_intro">Press the power button twice quickly to start recording, even with the screen off and the phone locked. Do it again to stop. Your camera keeps its lock-screen shortcut.</string>
+    <string name="pw_s1">1. Make QuickRecord your wallet app</string>
+    <string name="not_yet">Not yet</string>
+    <string name="pw_s1_d">Android lets only the wallet app use this button. QuickRecord has no cards and can\'t pay, so tap-to-pay won\'t work while it\'s set.</string>
+    <string name="pw_failed" translatable="false">Couldn\'t open the wallet setting: %1$s</string>
+    <string name="set">Set</string>
+    <string name="pw_s2">2. Point the button at the wallet</string>
+    <string name="pw_s2_d">In Android\'s Settings: System › Gestures › Double press power button › Wallet.</string>
+    <string name="open_settings">Open Settings</string>
+    <string name="pw_s3_d">Turn the screen off and press power twice quickly. You\'ll feel a buzz when recording starts, and the phone stays locked. The Log notes each double-press.</string>
+    <string name="good_to_know">Good to know</string>
+    <string name="pw_k1">• Wait a second between start and stop: five quick presses call emergency SOS.</string>
+    <string name="pw_k2">• The screen lights up on the lock screen. It turns off by itself as usual.</string>
+    <string name="pw_k3">• In a pocket, the button can be pressed by accident, as with the camera shortcut.</string>
+    <string name="pw_k4">• Tap-to-pay won\'t work while QuickRecord is your wallet app.</string>
+    <string name="job_failed_log" translatable="false">%1$s failed: %2$s</string>
+    <string name="job_failed">It didn\'t work: %1$s</string>
+    <string name="export">Export</string>
+    <string name="saved_to">Saved to %1$s\n\n%2$s</string>
+    <string name="verify">Verify</string>
+    <string name="n_selected">%1$s selected</string>
+    <string name="select_all">Select all</string>
+    <string name="nothing_yet">Nothing recorded yet</string>
+    <string name="tip_select">Tip: press and hold a recording to select several.</string>
+    <string name="missing_older">Missing older recordings?</string>
+    <string name="missing_older_d">After QuickRecord is reinstalled, Android no longer shows it the recordings it made before. Allow access to see them here again. Not needed otherwise.</string>
+    <string name="allow_access">Allow access</string>
+    <string name="appear_here">Your recordings will appear here.</string>
+    <string name="job_running">%1$s…</string>
+    <string name="job_good">%1$s: all good</string>
+    <string name="job_read">%1$s: please read</string>
+    <string name="job_reading">Reading every byte to check its fingerprint. Big recordings take a while.</string>
+    <string name="name_title">Name this recording</string>
+    <string name="name_d">The name is shown here, written into the evidence record and added to the file names. The fingerprints don\'t change: they cover what was recorded, not the name.</string>
+    <string name="name">Name</string>
+    <string name="save">Save</string>
+    <string name="delete_many_title">Delete %1$s?</string>
+    <string name="delete_one_title">Delete this recording?</string>
+    <string name="delete_one">This deletes %1$s (%2$s) and its evidence record. It can\'t be undone.</string>
+    <string name="delete_many">This deletes %1$s (%2$s) and their evidence records. It can\'t be undone.</string>
+    <string name="delete">Delete</string>
+    <string name="export_evidence">Export evidence</string>
+    <string name="share">Share</string>
+    <string name="still_saving">Still saving</string>
+    <string name="fingerprinted">Fingerprinted</string>
+    <string name="cut_off">Cut off</string>
+    <string name="live_d">This recording is still running or being fingerprinted. The other actions appear once it\'s finished.</string>
+    <string name="play">Play</string>
+    <string name="rename">Rename</string>
+    <string name="details">Details</string>
+    <string name="no_record">No evidence record exists for this recording (it was made by an older version of QuickRecord, or before a reinstall). \"Verify\" and \"Export evidence\" still compute fingerprints for it now.</string>
+    <string name="d_started">Started</string>
+    <string name="d_ended">Ended</string>
+    <string name="d_how">How it ended</string>
+    <string name="d_recorded">Recorded</string>
+    <string name="d_video">Video</string>
+    <string name="d_location">Location</string>
+    <string name="d_phone">Phone</string>
+    <string name="d_status">Status</string>
+    <string name="show_map">Show location on a map</string>
+    <string name="files">Files</string>
+    <string name="files_tip">Tap a file to open its folder in the Files app. ▶ plays it.</string>
+    <string name="internal">Internal storage/%1$s/</string>
+    <string name="rec_file">REC_%1$s.json (evidence record)</string>
+    <string name="app_only">Kept inside the app only</string>
+    <string name="record_d">The evidence record is a small text file written while recording: when it started and ended, where, with which phone and settings, and the fingerprint of every file, which proves the files haven\'t changed since. Android doesn\'t allow it in the same folder as videos, so it\'s kept apart. \"Export evidence\" puts them together in one zip.</string>
+    <string name="no_files_app" translatable="false">Couldn\'t open the Files app. The file is in Internal storage/%1$s/.</string>
+    <string name="no_player" translatable="false">No app on this phone can play %1$s.</string>
+    <string name="share_title">Share recording</string>
+    <string name="no_maps" translatable="false">No maps app is installed. The position is %1$s, %2$s.</string>
+    <string name="sec_shortcuts">Shortcuts</string>
+    <string name="power_on">On. Starts and stops recording, even with the screen off</string>
+    <string name="power_off">Off. Tap to set up</string>
+    <string name="vb_optional">Volume buttons (optional)</string>
+    <string name="vb_state_on">%1$s · screen on only</string>
+    <string name="vb_state_off">Off. Screen on only, needs Accessibility</string>
+    <string name="camera">Camera</string>
+    <string name="front_selfie">Front (selfie) camera</string>
+    <string name="resolution">Resolution</string>
+    <string name="frame_rate">Frame rate</string>
+    <string name="n_fps">%1$s frames per second</string>
+    <string name="quality">Quality</string>
+    <string name="per_minute">" · about %1$s per minute"</string>
+    <string name="video_format">Video format</string>
+    <string name="hevc_short">HEVC (smaller files)</string>
+    <string name="h264_short">H.264 (plays everywhere)</string>
+    <string name="stabilization">Stabilization</string>
+    <string name="stabilization_d">Smooths shaky hands. Crops the picture slightly.</string>
+    <string name="light_start">Light on at start</string>
+    <string name="light_start_d">Turns the flashlight on when recording starts. You can switch it during recording too.</string>
+    <string name="sec_sound">Sound</string>
+    <string name="rec_sound">Record sound</string>
+    <string name="rec_sound_on">On: videos include sound from the microphone. If the camera isn\'t allowed or can\'t start, QuickRecord records sound only.</string>
+    <string name="rec_sound_off">Off: videos are silent and the microphone is never used. With the camera not allowed, nothing can be recorded.</string>
+    <string name="sec_saving">Saving</string>
+    <string name="piece_length">Piece length</string>
+    <string name="folder">Folder</string>
+    <string name="folder_value">Movies/%1$s (sound only: Recordings/%2$s)</string>
+    <string name="delete_old">Delete old recordings</string>
+    <string name="never">Never</string>
+    <string name="after_days">After %1$s days</string>
+    <string name="sec_safety">Safety stops</string>
+    <string name="auto_stop">Stop automatically</string>
+    <string name="after_x">After %1$s</string>
+    <string name="keep_free">Keep storage free</string>
+    <string name="keep_free_v">Stops when less than %1$s is left</string>
+    <string name="low_battery">Low battery</string>
+    <string name="battery_never">Never stop for battery</string>
+    <string name="stops_at">Stops at %1$s%%</string>
+    <string name="start_anyway">Start anyway on low battery</string>
+    <string name="start_anyway_d">On: a recording you start at %1$s%% or below still starts, is saved in pieces of about a minute, and stops at %2$s%%. Off: it doesn\'t start.</string>
+    <string name="sec_privacy">Privacy and feedback</string>
+    <string name="save_location">Save location</string>
+    <string name="save_location_d">Puts where you were into the video and its evidence record. Uses the phone\'s last known position, so it never delays the start.</string>
+    <string name="unlock_stop">Unlock to stop</string>
+    <string name="unlock_stop_d">On the lock screen, stopping or pausing asks for your PIN or fingerprint first, so someone holding your phone can\'t end the recording. Starting never needs it. The phone can still be switched off: finished pieces are kept.</string>
+    <string name="discreet">Discreet mode</string>
+    <string name="discreet_d">No start or stop vibration, and the notification and tile just say \"QuickRecord\". Android still shows its green camera dot: no app can hide that. A failure still buzzes so you know.</string>
+    <string name="vibrate">Vibrate</string>
+    <string name="vibrate_d">One short buzz when recording starts, two when it\'s saved, a long one if something fails.</string>
+    <string name="sec_help">Help</string>
+    <string name="language">Language</string>
+    <string name="language_phone">System default</string>
+    <string name="language_d">The log, evidence records and exports are always in English, so they read the same for everyone.</string>
+    <string name="log_nothing">Nothing logged</string>
+    <string name="n_entries">%1$s entries</string>
+    <string name="report">Report a problem</string>
+    <string name="report_d">Opens QuickRecord\'s issues page on GitHub</string>
+    <string name="updates">Check for updates</string>
+    <string name="updates_d">You have version %1$s. Opens the latest release in your browser, because QuickRecord has no internet access.</string>
+    <string name="reset">Reset settings</string>
+    <string name="reset_d">Back to the recommended settings. Recordings are not touched.</string>
+    <string name="cam_q">Which camera starts recording. Switching cameras while recording isn\'t possible without a gap, so it is set here.</string>
+    <string name="cam_back_d">Best quality, and it faces what you\'re looking at.</string>
+    <string name="cam_front_d">Faces you.</string>
+    <string name="res_q">How sharp the video is. Sharper means bigger files. If the camera can\'t do your choice, QuickRecord uses the next best one and notes it in the log.</string>
+    <string name="res_720_d">Small files, fine for faces and voices.</string>
+    <string name="res_1080_d">Sharp, and still a sensible file size.</string>
+    <string name="res_4k_d">Most detail, about 3 times bigger files, makes the phone warm.</string>
+    <string name="fps_q">Pictures per second. 60 shows fast movement more smoothly but makes bigger files and is darker indoors.</string>
+    <string name="fps_30_d">Standard, brighter in poor light.</string>
+    <string name="fps_60_d">Smoother motion.</string>
+    <string name="q_q">How much detail is kept in each second of video (the bitrate). Higher keeps more detail in movement and low light, and uses more space.</string>
+    <string name="q_saver">Space saver</string>
+    <string name="q_saver_d">Smallest files.</string>
+    <string name="q_standard">Standard</string>
+    <string name="q_standard_d">A good balance.</string>
+    <string name="q_high">High</string>
+    <string name="q_high_d" formatted="false">Most detail, about 60% bigger files.</string>
+    <string name="codec_q">How the video is compressed.</string>
+    <string name="codec_h264_d">Plays on every phone, computer and court system. Best for evidence.</string>
+    <string name="codec_hevc_d" formatted="false">About 40% smaller files, but some older computers can\'t play it without extra software.</string>
+    <string name="piece_q">A long recording is saved as several files. A video file can only be played once it is properly closed, so if the phone crashes or dies mid-recording, only the piece being written is at risk: every earlier piece is already safe and fingerprinted. Pieces follow each other without any gap. The split is by size, so the length is approximate.</string>
+    <string name="p_2">About 2 minutes</string>
+    <string name="p_2_d">Safest, more files.</string>
+    <string name="p_5">About 5 minutes</string>
+    <string name="p_5_d">Safe, with a reasonable number of files.</string>
+    <string name="p_10">About 10 minutes</string>
+    <string name="p_15">About 15 minutes</string>
+    <string name="p_30">About 30 minutes</string>
+    <string name="p_0">One file</string>
+    <string name="p_0_d">Not split (only at the 3.8 GB file limit). A crash can lose the whole recording.</string>
+    <string name="auto_stop_q">Ends the recording by itself after this long, for example if you forget it\'s running.</string>
+    <string name="a_15">After 15 minutes</string>
+    <string name="a_30">After 30 minutes</string>
+    <string name="a_60">After 1 hour</string>
+    <string name="a_120">After 2 hours</string>
+    <string name="a_240">After 4 hours</string>
+    <string name="keep_free_q">Stops and saves the recording before the phone runs out of space, so the phone keeps working and the file isn\'t damaged.</string>
+    <string name="battery_q">Stops and saves the recording before the battery dies, so nothing is lost. Ignored while charging.</string>
+    <string name="battery_never_d">Not recommended: a dead battery can lose the last piece.</string>
+    <string name="old_q">Deletes recordings by themselves once they are this old, with their evidence records. Checked about once a day, when QuickRecord runs.</string>
+    <string name="o_7">After 7 days</string>
+    <string name="o_30">After 30 days</string>
+    <string name="o_90">After 90 days</string>
+    <string name="o_180">After 180 days</string>
+    <string name="o_365">After 1 year</string>
+    <string name="old_confirm">Delete old recordings?</string>
+    <string name="old_none">Nothing is that old yet. From now on, recordings are deleted once they are %1$s days old. This can\'t be undone.</string>
+    <string name="old_some">%1$s (%2$s) are already older than %3$s days. They will be deleted in about a day, unless you turn this off before then. This can\'t be undone.</string>
+    <string name="turn_on">Turn on</string>
+    <string name="folder_d">Videos go to Movies/&lt;folder&gt;, sound-only recordings to Recordings/&lt;folder&gt;, evidence records to Documents/&lt;folder&gt; and exports to Download/&lt;folder&gt;. Existing recordings stay where they are and are still listed.</string>
+    <string name="folder_name">Folder name</string>
+    <string name="use_default">Use QuickRecord</string>
+    <string name="reset_q">Reset settings?</string>
+    <string name="reset_q_d">Every setting goes back to its recommended value, including the volume gesture. Recordings, evidence records and the log are not touched.</string>
+    <string name="reset_do">Reset</string>
+    <string name="about">No internet access, no accounts, no tracking. Everything stays on this phone until you share it.\n\nOpen source under the GNU GPL v3. Icons: Material Icons by Google (Apache 2.0).</string>
+    <string name="no_browser" translatable="false">No browser is installed. The page is %1$s</string>
+    <string name="gl_down2">Press Volume Down 2 times</string>
+    <string name="gl_up3">Press Volume Up 3 times</string>
+    <string name="gl_up2">Press Volume Up 2 times</string>
+    <string name="gl_either3">Press either volume button 3 times</string>
+    <string name="gl_alt3">Alternate Up and Down 3 times</string>
+    <string name="gl_both">Press Volume Up and Down together</string>
+    <string name="gl_down3">Press Volume Down 3 times</string>
+    <string name="one_file_v">One file (not split)</string>
+    <string name="new_file_every">New file about every %1$s minutes</string>
+    <string name="ok">OK</string>
+    <plurals name="recordings">
+        <item quantity="one">%d recording</item>
+        <item quantity="other">%d recordings</item>
+    </plurals>
+    <plurals name="pieces">
+        <item quantity="one">%d piece</item>
+        <item quantity="other">%d pieces</item>
+    </plurals>
+    <plurals name="files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+</resources>

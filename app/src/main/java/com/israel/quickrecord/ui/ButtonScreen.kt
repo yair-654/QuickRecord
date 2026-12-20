@@ -37,11 +37,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.israel.quickrecord.tr
 import com.israel.quickrecord.ButtonService
 import com.israel.quickrecord.ButtonState
 import com.israel.quickrecord.Prefs
 import com.israel.quickrecord.R
-import com.israel.quickrecord.Recorder
 
 @Composable
 fun ButtonScreen(onBack: () -> Unit) {
@@ -61,74 +61,74 @@ fun ButtonScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Volume buttons") },
+                title = { Text(tr(R.string.volume_buttons)) },
                 navigationIcon = { IconButton(onClick = onBack) { Ico(R.drawable.ic_back, tint = MaterialTheme.colorScheme.onSurface) } },
             )
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(
-                "An optional extra: start and stop with a volume-button gesture. Your volume keeps working: after the gesture, it's put back.",
+                tr(R.string.vb_intro),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             )
             Panel(color = MaterialTheme.colorScheme.secondaryContainer) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("Before you turn it on", style = MaterialTheme.typography.titleSmall)
+                    Text(tr(R.string.vb_before), style = MaterialTheme.typography.titleSmall)
                     Gap(6)
-                    Text("• Works only while the screen is on. With the screen off, use double-press power.", style = MaterialTheme.typography.bodyMedium)
-                    Text("• Needs Accessibility access, which Android treats as a powerful permission. QuickRecord only uses it for the volume buttons.", style = MaterialTheme.typography.bodyMedium)
-                    Text("• Apps installed from a file need one extra step (\"Allow restricted settings\").", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.vb_b1), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.vb_b2), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.vb_b3), style = MaterialTheme.typography.bodyMedium)
                 }
             }
 
             // ---- Step 1: turn it on ----
-            SectionTitle("1. Turn it on")
+            SectionTitle(tr(R.string.vb_s1))
             Panel(color = if (enabled) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.secondaryContainer) {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconBadge(if (enabled) R.drawable.ic_check else R.drawable.ic_accessibility, if (enabled) OkGreen else MaterialTheme.colorScheme.primary)
                         RowGap(12)
                         Text(
-                            if (enabled) "The button shortcut is on" else "Android needs your OK",
+                            if (enabled) tr(R.string.vb_on) else tr(R.string.vb_need_ok),
                             style = MaterialTheme.typography.titleMedium,
                         )
                     }
                     if (!enabled) {
                         Gap(8)
                         Text(
-                            "Android only lets an app notice the volume buttons through its Accessibility settings. QuickRecord uses this only for the buttons: it can't read your screen or what you type.",
+                            tr(R.string.vb_why),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                         Gap(8)
                         Text(
-                            "Tap below, open \"QuickRecord button shortcut\" and switch it on.",
+                            tr(R.string.vb_how),
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                         )
                         Gap(8)
-                        Button(onClick = { openAccessibility(ctx) }) { Text("Open Accessibility settings") }
+                        Button(onClick = { openAccessibility(ctx) }) { Text(tr(R.string.vb_open)) }
                         Gap(12)
                         Text(
-                            "If Android says the setting is restricted (this happens for apps not installed from an app store): open App info, tap ⋮ in the top corner, choose \"Allow restricted settings\", then try again.",
+                            tr(R.string.vb_restricted),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        TextButton(onClick = { openAppInfo(ctx) }) { Text("Open App info") }
+                        TextButton(onClick = { openAppInfo(ctx) }) { Text(tr(R.string.vb_app_info)) }
                     }
                 }
             }
 
             // ---- Step 2: gesture ----
-            SectionTitle("2. Choose the gesture")
+            SectionTitle(tr(R.string.vb_s2))
             Panel {
                 for ((value, label, detail) in listOf(
-                    Triple("down3", "Volume Down 3 times", "Three quick presses. Hard to do by accident. Recommended."),
-                    Triple("down2", "Volume Down 2 times", "Faster, but easy to do by accident when turning the volume down."),
-                    Triple("up3", "Volume Up 3 times", "Three quick presses of Volume Up."),
-                    Triple("alt3", "Alternate 3 times", "Up, Down, Up or Down, Up, Down, quickly. Easy without looking, and very unlikely by accident: nobody changes the volume that way."),
-                    Triple("confirm", "Double tap, then confirm", "Two quick presses of either button, one short buzz, then one more press of the same button within 2 seconds. Safest against pocket presses."),
-                    Triple("either3", "Either button 3 times", "Three quick presses of Volume Up, or three of Volume Down: whichever is easier to reach. Mixing them doesn't count."),
-                    Triple("up2", "Volume Up 2 times", "Faster, easier to do by accident."),
-                    Triple("both", "Up and Down together", "Press both within a moment of each other. Very hard to do by accident."),
+                    Triple("down3", tr(R.string.g_down3), tr(R.string.g_down3_d)),
+                    Triple("down2", tr(R.string.g_down2), tr(R.string.g_down2_d)),
+                    Triple("up3", tr(R.string.g_up3), tr(R.string.g_up3_d)),
+                    Triple("alt3", tr(R.string.g_alt3), tr(R.string.g_alt3_d)),
+                    Triple("confirm", tr(R.string.g_confirm), tr(R.string.g_confirm_d)),
+                    Triple("either3", tr(R.string.g_either3), tr(R.string.g_either3_d)),
+                    Triple("up2", tr(R.string.g_up2), tr(R.string.g_up2_d)),
+                    Triple("both", tr(R.string.g_both), tr(R.string.g_both_d)),
                 )) {
                     Row(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small)
@@ -144,18 +144,18 @@ fun ButtonScreen(onBack: () -> Unit) {
                     }
                 }
                 Text(
-                    "Quick means each press within about half a second of the last.",
+                    tr(R.string.g_quick),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
 
             // ---- Step 4: test ----
-            SectionTitle("3. Try it")
+            SectionTitle(tr(R.string.s3_try))
             Panel {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Text(
-                        "While this screen is open, nothing is recorded: do your gesture and watch it being noticed.",
+                        tr(R.string.vb_test),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Gap(12)
@@ -164,40 +164,25 @@ fun ButtonScreen(onBack: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                         Column {
                             Text("${ButtonState.testPresses}", style = MaterialTheme.typography.headlineMedium)
-                            Text("presses", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr(R.string.presses), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Column {
                             Text("$detected", style = MaterialTheme.typography.headlineMedium, color = color)
-                            Text("gestures noticed", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(tr(R.string.gestures_noticed), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     if (ButtonState.lastPress.isNotEmpty()) {
                         Gap(6)
-                        Text("Last press: ${ButtonState.lastPress}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.last_press, ButtonState.lastPress), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (!enabled) {
                         Gap(6)
-                        Text("Turn the shortcut on first (step 1).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Text(tr(R.string.vb_first), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                     Gap(6)
                 }
             }
             Gap(32)
-        }
-    }
-}
-
-@Composable
-private fun WorksRow(what: String, works: Boolean, why: String? = null) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
-        Ico(
-            if (works) R.drawable.ic_check else R.drawable.ic_warning,
-            tint = if (works) OkGreen else WarnAmber, size = 18,
-        )
-        RowGap(10)
-        Column(Modifier.weight(1f)) {
-            Text(what, style = MaterialTheme.typography.bodyMedium)
-            if (why != null) Text(why, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

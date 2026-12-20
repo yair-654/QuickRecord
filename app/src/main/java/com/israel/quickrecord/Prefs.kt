@@ -106,6 +106,16 @@ object Prefs {
         get() = int("battery_stop", 5)
         set(v) = put { putInt("battery_stop", v) }
 
+    /** Start even when the battery is at or below [batteryStopPercent]. */
+    var startOnLowBattery: Boolean
+        get() = bool("start_on_low_battery", true)
+        set(v) = put { putBoolean("start_on_low_battery", v) }
+
+    /** Recordings older than this many days are deleted by themselves. 0 = never. */
+    var autoDeleteDays: Int
+        get() = int("auto_delete_days", 0)
+        set(v) = put { putInt("auto_delete_days", v) }
+
     // ---- Privacy and feedback ----
     var location: Boolean
         get() = bool("location", true)
@@ -118,6 +128,11 @@ object Prefs {
     var vibration: Boolean
         get() = bool("vibration", true)
         set(v) = put { putBoolean("vibration", v) }
+
+    /** Stopping on the lock screen asks for the PIN or fingerprint first. */
+    var unlockToStop: Boolean
+        get() = bool("unlock_to_stop", false)
+        set(v) = put { putBoolean("unlock_to_stop", v) }
 
     // ---- Button ----
     /** "down3", "down2", "up3", "up2", "either3", "alt3", "confirm" or "both". */
@@ -173,7 +188,8 @@ object Prefs {
 }
 
 /**
- * Things the app remembers that are not settings: whether the tile was added.
+ * Things the app remembers that are not settings: whether the tile was
+ * added and when old recordings were last checked.
  */
 object AppState {
     private lateinit var sp: SharedPreferences
@@ -185,10 +201,22 @@ object AppState {
         sp = context.getSharedPreferences("state", Context.MODE_PRIVATE)
     }
 
-    private fun bump() { version++ }
+    private fun bump() {
+        // Compose reads this; a write may come from a background thread.
+        androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { version++ }
+    }
 
     var tileAdded: Boolean
         get() { version.hashCode(); return sp.getBoolean("tile_added", false) }
         set(v) { sp.edit().putBoolean("tile_added", v).apply(); bump() }
 
+    var autoDeleteCheckedMs: Long
+        get() = sp.getLong("auto_delete_checked", 0)
+        private set(v) = sp.edit().putLong("auto_delete_checked", v).apply()
+    val autoDeleteSkipped: Boolean get() = sp.getBoolean("auto_delete_skipped", false)
+
+    fun autoDeleteChecked(nowMs: Long, skipped: Boolean) {
+        autoDeleteCheckedMs = nowMs
+        sp.edit().putBoolean("auto_delete_skipped", skipped).apply()
+    }
 }

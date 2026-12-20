@@ -18,8 +18,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.painterResource
+import androidx.annotation.StringRes
+import com.israel.quickrecord.App
 import com.israel.quickrecord.ButtonState
+import com.israel.quickrecord.Library
 import com.israel.quickrecord.R
+import com.israel.quickrecord.tr
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -31,6 +35,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         UiTick.resumed++
+        App.background.execute { Library.autoDelete(applicationContext) }
     }
 
     override fun onPause() {
@@ -45,10 +50,10 @@ object UiTick {
     var resumed by mutableIntStateOf(0)
 }
 
-enum class Tab(val label: String, val icon: Int) {
-    HOME("Record", R.drawable.ic_record),
-    RECORDINGS("Recordings", R.drawable.ic_library),
-    SETTINGS("Settings", R.drawable.ic_settings),
+enum class Tab(@param:StringRes val label: Int, val icon: Int) {
+    HOME(R.string.tab_record, R.drawable.ic_record),
+    RECORDINGS(R.string.tab_recordings, R.drawable.ic_library),
+    SETTINGS(R.string.tab_settings, R.drawable.ic_settings),
 }
 
 enum class SubScreen { NONE, BUTTON, LOG, POWER }
@@ -73,7 +78,7 @@ fun AppRoot() {
                             selected = tab == t,
                             onClick = { tab = t },
                             icon = { Icon(painterResource(t.icon), contentDescription = null) },
-                            label = { Text(t.label) },
+                            label = { Text(tr(t.label)) },
                         )
                     }
                 }

@@ -1,8 +1,6 @@
 package com.israel.quickrecord
 
 import android.app.PendingIntent
-import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.service.quicksettings.Tile
@@ -18,19 +16,11 @@ class QRTileService : TileService() {
 
         /**
          * Called on the main thread whenever the recording state changes.
-         * While the tile is on screen Android won't ask it to redraw again,
-         * so it redraws itself; otherwise Android is asked to refresh it.
+         * While the tile is on screen it redraws itself; otherwise Android
+         * asks it to ([onStartListening]) the next time Quick Settings opens.
          */
-        fun stateChanged(context: Context) {
-            val tile = showing
-            if (tile != null) {
-                tile.refresh()
-            } else {
-                try {
-                    requestListeningState(context, ComponentName(context, QRTileService::class.java))
-                } catch (_: Exception) {
-                }
-            }
+        fun stateChanged() {
+            showing?.refresh()
         }
     }
 
@@ -65,8 +55,10 @@ class QRTileService : TileService() {
         super.onClick()
         when (RecorderState.statusNow) {
             RecStatus.IDLE -> start()
-            RecStatus.RECORDING, RecStatus.PAUSED -> Recorder.stop(this, Recorder.SOURCE_TILE)
-            else -> {} // starting or saving
+            RecStatus.RECORDING, RecStatus.PAUSED ->
+                if (Recorder.stopNeedsUnlock(this)) unlockAndRun { Recorder.stop(this, Recorder.SOURCE_TILE) }
+                else Recorder.stop(this, Recorder.SOURCE_TILE)
+            else -> {} // starting or closing the file: a moment
         }
         refresh()
     }
@@ -93,7 +85,7 @@ class QRTileService : TileService() {
         try {
             startActivityAndCollapse(pi)
         } catch (e: Exception) {
-            ErrorLog.problem("The tile could not start the recording: ${e.message}", e)
+            ErrorLog.problem(english(R.string.log_tile_failed, e.message), e)
             Haptics.failed(this)
         }
     }
@@ -105,11 +97,11 @@ class QRTileService : TileService() {
         tile.label = getString(R.string.tile_label)
         tile.icon = Icon.createWithResource(this, R.drawable.ic_tile)
         tile.subtitle = if (Prefs.discreet) null else when (status) {
-            RecStatus.IDLE -> "Ready"
-            RecStatus.STARTING -> "Starting…"
-            RecStatus.RECORDING -> "Recording"
-            RecStatus.PAUSED -> "Paused"
-            RecStatus.STOPPING -> "Saving…"
+            RecStatus.IDLE -> tr(R.string.ready)
+            RecStatus.STARTING -> tr(R.string.starting)
+            RecStatus.RECORDING -> tr(R.string.recording)
+            RecStatus.PAUSED -> tr(R.string.paused)
+            RecStatus.STOPPING -> tr(R.string.saving)
         }
         tile.updateTile()
     }

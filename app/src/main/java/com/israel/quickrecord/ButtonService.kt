@@ -59,13 +59,10 @@ object ButtonState {
 class ButtonService : AccessibilityService() {
 
     companion object {
-        @Volatile private var instance: ButtonService? = null
-
         const val UP = 1
         const val DOWN = -1
     }
 
-    private val main = Handler(Looper.getMainLooper())
     private lateinit var detector: Gesture
     private var receiverRegistered = false
 
@@ -78,7 +75,6 @@ class ButtonService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        instance = this
         detector = Gesture(this) { onGesture() }
         ButtonState.connected = true
         if (!receiverRegistered) {
@@ -120,7 +116,6 @@ class ButtonService : AccessibilityService() {
     }
 
     private fun shutdown() {
-        if (instance === this) instance = null
         ButtonState.connected = false
         if (receiverRegistered) {
             try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
@@ -141,19 +136,12 @@ class ButtonService : AccessibilityService() {
 }
 
 /**
- * Recognises the chosen gesture from a stream of volume presses.
- * Presses belong together when each comes within [GAP_MS] of the last.
+ * Feeds volume presses to [GestureDetector], and puts the volume back to
+ * where it was once the gesture is recognised.
  */
 class Gesture(private val context: Context, private val onTrigger: () -> Unit) {
 
     private companion object {
-        const val GAP_MS = 600L
-        const val BOTH_GAP_MS = 400L
-        const val COOLDOWN_MS = 1500L
-        /** "Double tap, then confirm": the confirm press must come after the buzz… */
-        const val CONFIRM_MIN_MS = 250L
-        /** …and before this, or the double tap is forgotten. */
-        const val CONFIRM_MAX_MS = 2000L
         val STREAMS = intArrayOf(
             AudioManager.STREAM_MUSIC, AudioManager.STREAM_RING, AudioManager.STREAM_NOTIFICATION,
             AudioManager.STREAM_VOICE_CALL, AudioManager.STREAM_ALARM, AudioManager.STREAM_ACCESSIBILITY,
@@ -161,87 +149,27 @@ class Gesture(private val context: Context, private val onTrigger: () -> Unit) {
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val presses = ArrayDeque<Pair<Int, Long>>()
-    private var cooldownUntil = 0L
+    private val detector = GestureDetector(onFirstPress = { saveVolumes() })
     private var savedVolumes: IntArray? = null
     private var savedRinger = -1
-    /** Double tap + confirm: the button of the double tap, while waiting for the confirm press. */
-    private var armedDir = 0
-    private var armedAt = 0L
 
     fun press(dir: Int) {
-        val now = SystemClock.uptimeMillis()
         if (ButtonState.testMode) {
             ButtonState.testPresses++
-            ButtonState.lastPress = if (dir > 0) "Volume Up" else "Volume Down"
+            ButtonState.lastPress = if (dir > 0) tr(R.string.volume_up) else tr(R.string.volume_down)
         }
-        if (now < cooldownUntil) return
-        if (Prefs.gesture == "confirm") {
-            confirmPress(dir, now)
-            return
-        }
-        armedDir = 0
-        if (presses.isNotEmpty() && now - presses.last().second > GAP_MS) presses.clear()
-        if (presses.isEmpty()) saveVolumes()
-        presses.addLast(dir to now)
-        while (presses.size > 4) presses.removeFirst()
-
-        if (matches(Prefs.gesture)) {
-            presses.clear()
-            cooldownUntil = now + COOLDOWN_MS
-            main.postDelayed({ restoreVolumes() }, 350)
-            onTrigger()
-        }
-    }
-
-    /**
-     * Double tap, then confirm: two quick presses of one button arm it (one
-     * short buzz), then one more press of the same button, after the buzz and
-     * within 2 seconds, triggers. Anything else forgets the double tap.
-     */
-    private fun confirmPress(dir: Int, now: Long) {
-        if (armedDir != 0) {
-            val waited = now - armedAt
-            if (dir == armedDir && waited in CONFIRM_MIN_MS..CONFIRM_MAX_MS) {
-                armedDir = 0
-                presses.clear()
-                cooldownUntil = now + COOLDOWN_MS
+        val gesture = Prefs.gesture
+        when (detector.press(dir, SystemClock.uptimeMillis(), gesture)) {
+            GestureDetector.Result.TRIGGERED -> {
                 main.postDelayed({ restoreVolumes() }, 350)
-                if (ButtonState.testMode) ButtonState.lastPress = "Confirmed"
+                if (ButtonState.testMode && gesture == "confirm") ButtonState.lastPress = tr(R.string.confirmed)
                 onTrigger()
-                return
             }
-            // Wrong button, too quick or too late: start over with this press.
-            armedDir = 0
-            presses.clear()
-        }
-        if (presses.isNotEmpty() && now - presses.last().second > GAP_MS) presses.clear()
-        if (presses.isEmpty()) saveVolumes()
-        presses.addLast(dir to now)
-        while (presses.size > 4) presses.removeFirst()
-        if (presses.size >= 2 && presses.takeLast(2).all { it.first == dir }) {
-            presses.clear()
-            armedDir = dir
-            armedAt = now
-            Haptics.armed(context)
-            if (ButtonState.testMode) ButtonState.lastPress = "Double tap noticed: press once more to confirm"
-        }
-    }
-
-    private fun matches(g: String): Boolean {
-        fun last(n: Int, dir: Int) = presses.size >= n && presses.takeLast(n).all { it.first == dir }
-        return when (g) {
-            "down2" -> last(2, ButtonService.DOWN)
-            "up2" -> last(2, ButtonService.UP)
-            "up3" -> last(3, ButtonService.UP)
-            "either3" -> last(3, ButtonService.UP) || last(3, ButtonService.DOWN)
-            "alt3" -> presses.size >= 3 && presses.takeLast(3).let { (a, b, c) ->
-                a.first != b.first && b.first != c.first
+            GestureDetector.Result.ARMED -> {
+                Haptics.armed(context)
+                if (ButtonState.testMode) ButtonState.lastPress = tr(R.string.armed)
             }
-            "both" -> presses.size >= 2 && presses.takeLast(2).let { (a, b) ->
-                a.first != b.first && b.second - a.second <= BOTH_GAP_MS
-            }
-            else -> last(3, ButtonService.DOWN)
+            GestureDetector.Result.NONE -> {}
         }
     }
 

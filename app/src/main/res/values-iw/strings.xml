@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="button_service_label">קיצור הדרך של QuickRecord לכפתורי עוצמת הקול</string>
+    <string name="button_service_summary">התחלה ועצירה של הקלטה עם כפתורי עוצמת הקול</string>
+    <string name="button_service_description">QuickRecord משתמשת בזה רק כדי לזהות את הלחיצות על כפתורי עוצמת הקול (למשל שלוש לחיצות מהירות על החלשת עוצמת הקול) ולהתחיל או לעצור הקלטה. היא לא קוראת את המסך, את ההודעות או את מה שמקלידים, ולא משנה את פעולת הכפתורים: עוצמת הקול עולה ויורדת כרגיל. ל-QuickRecord אין גישה לאינטרנט.</string>
+
+    <string name="notif_channel_recording">הקלטה</string>
+    <string name="notif_channel_recording_desc">מוצגת בזמן ש-QuickRecord מקליטה. שקטה.</string>
+</resources>

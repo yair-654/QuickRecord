@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">QuickRecord</string>
-    <string name="tile_label">QuickRecord</string>
+    <string name="app_name" translatable="false">QuickRecord</string>
+    <string name="tile_label" translatable="false">QuickRecord</string>
 
     <string name="button_service_label">QuickRecord button shortcut</string>
     <string name="button_service_summary">Start and stop recording with the volume buttons</string>

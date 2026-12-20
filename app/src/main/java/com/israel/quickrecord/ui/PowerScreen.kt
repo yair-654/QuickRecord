@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.israel.quickrecord.english
+import com.israel.quickrecord.tr
 import com.israel.quickrecord.ErrorLog
 import com.israel.quickrecord.R
 
@@ -63,27 +65,27 @@ fun PowerScreen(onBack: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Double-press power") },
+                title = { Text(tr(R.string.double_press)) },
                 navigationIcon = { IconButton(onClick = onBack) { Ico(R.drawable.ic_back, tint = MaterialTheme.colorScheme.onSurface) } },
             )
         }
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Text(
-                "Press the power button twice quickly to start recording, even with the screen off and the phone locked. Do it again to stop. Your camera keeps its lock-screen shortcut.",
+                tr(R.string.pw_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
             )
 
-            SectionTitle("1. Make QuickRecord your wallet app")
+            SectionTitle(tr(R.string.pw_s1))
             Panel {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconBadge(if (isWallet) R.drawable.ic_check else R.drawable.ic_warning, if (isWallet) OkGreen else WarnAmber)
                     RowGap(12)
                     Column(Modifier.weight(1f)) {
-                        Text(if (isWallet) "Done" else "Not yet", style = MaterialTheme.typography.bodyLarge)
+                        Text(if (isWallet) tr(R.string.done) else tr(R.string.not_yet), style = MaterialTheme.typography.bodyLarge)
                         Text(
-                            "Android lets only the wallet app use this button. QuickRecord has no cards and can't pay, so tap-to-pay won't work while it's set.",
+                            tr(R.string.pw_s1_d),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -94,42 +96,42 @@ fun PowerScreen(onBack: () -> Unit) {
                             try {
                                 if (i != null) askRole.launch(i) else ctx.startActivity(Intent(Settings.ACTION_NFC_PAYMENT_SETTINGS))
                             } catch (e: Exception) {
-                                ErrorLog.problem("Couldn't open the wallet setting: ${e.message}", e)
+                                ErrorLog.problem(english(R.string.pw_failed, e.message), e)
                                 openSettingsApp(ctx)
                             }
-                        }) { Text("Set") }
+                        }) { Text(tr(R.string.set)) }
                     }
                 }
             }
 
-            SectionTitle("2. Point the button at the wallet")
+            SectionTitle(tr(R.string.pw_s2))
             Panel {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Text(
-                        "In Android's Settings: System › Gestures › Double press power button › Wallet.",
+                        tr(R.string.pw_s2_d),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Gap(8)
-                    OutlinedButton(onClick = { openSettingsApp(ctx) }) { Text("Open Settings") }
+                    OutlinedButton(onClick = { openSettingsApp(ctx) }) { Text(tr(R.string.open_settings)) }
                 }
             }
 
-            SectionTitle("3. Try it")
+            SectionTitle(tr(R.string.s3_try))
             Panel {
                 Text(
-                    "Turn the screen off and press power twice quickly. You'll feel a buzz when recording starts, and the phone stays locked. The Log notes each double-press.",
+                    tr(R.string.pw_s3_d),
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                 )
             }
 
-            SectionTitle("Good to know")
+            SectionTitle(tr(R.string.good_to_know))
             Panel {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text("• Wait a second between start and stop: five quick presses call emergency SOS.", style = MaterialTheme.typography.bodyMedium)
-                    Text("• The screen lights up on the lock screen. It turns off by itself as usual.", style = MaterialTheme.typography.bodyMedium)
-                    Text("• In a pocket, the button can be pressed by accident, as with the camera shortcut.", style = MaterialTheme.typography.bodyMedium)
-                    Text("• Tap-to-pay won't work while QuickRecord is your wallet app.", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.pw_k1), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.pw_k2), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.pw_k3), style = MaterialTheme.typography.bodyMedium)
+                    Text(tr(R.string.pw_k4), style = MaterialTheme.typography.bodyMedium)
                 }
             }
             Gap(32)

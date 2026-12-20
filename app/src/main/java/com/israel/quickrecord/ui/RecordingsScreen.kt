@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.israel.quickrecord.english
+import com.israel.quickrecord.Msg
+import com.israel.quickrecord.trCount
+import com.israel.quickrecord.tr
 import com.israel.quickrecord.AppState
 import com.israel.quickrecord.ErrorLog
 import com.israel.quickrecord.Evidence
@@ -86,7 +91,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** A slow job (export or verify) shown in a dialog with a progress bar. */
-private class Job(val title: String) {
+private class Job(val name: Msg) {
+    val title = name.local()
     var progress by mutableFloatStateOf(0f)
     var result by mutableStateOf<String?>(null)
     var ok by mutableStateOf(true)
@@ -99,7 +105,7 @@ fun RecordingsScreen(pad: PaddingValues) {
     var reload by remember { mutableIntStateOf(0) }
     val idle = RecorderState.status == RecStatus.IDLE
     var sessions by remember { mutableStateOf<List<Library.Session>?>(null) }
-    LaunchedEffect(UiTick.resumed, reload, idle) {
+    LaunchedEffect(UiTick.resumed, reload, idle, RecorderState.saving) {
         sessions = withContext(Dispatchers.IO) { Library.loadSessions(ctx) }
     }
 
@@ -107,6 +113,8 @@ fun RecordingsScreen(pad: PaddingValues) {
     var job by remember { mutableStateOf<Job?>(null) }
     var renaming by remember { mutableStateOf<Library.Session?>(null) }
     var deleting by remember { mutableStateOf<List<Library.Session>?>(null) }
+    // Waiting for Android's own "delete these files?" question. Only ids, so it survives the screen being redrawn.
+    var confirming by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
 
     // Selection: long-press a recording to start, tap to add or remove more.
     val selected = remember { mutableStateListOf<String>() }
@@ -115,7 +123,15 @@ fun RecordingsScreen(pad: PaddingValues) {
     val chosen = sessions?.filter { it.id in selected } ?: emptyList()
     fun toggle(id: String) { if (id in selected) selected.remove(id) else selected.add(id) }
 
-    val deleteConfirm = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { reload++ }
+    val deleteConfirm = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        val ids = confirming
+        confirming = arrayListOf()
+        scope.launch {
+            // Yes or no: only records whose files are really gone are deleted.
+            withContext(Dispatchers.IO) { Library.deleteRecordsWithoutFiles(ctx, ids) }
+            reload++
+        }
+    }
     val mediaPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { reload++ }
 
     fun runJob(j: Job, work: suspend ((Float) -> Unit) -> Pair<String, Boolean>) {
@@ -126,21 +142,21 @@ fun RecordingsScreen(pad: PaddingValues) {
                 j.result = text
                 j.ok = ok
             } catch (e: Exception) {
-                ErrorLog.problem("${j.title} failed: ${e.message}", e)
-                j.result = "It didn't work: ${e.message}"
+                ErrorLog.problem(english(R.string.job_failed_log, j.name, e.message), e)
+                j.result = tr(R.string.job_failed, e.message)
                 j.ok = false
             }
             reload++
         }
     }
 
-    fun export(list: List<Library.Session>) = runJob(Job("Export")) { progress ->
+    fun export(list: List<Library.Session>) = runJob(Job(Msg(R.string.export))) { progress ->
         val r = Evidence.exportPackage(ctx, list, progress)
-        val lines = r.checks.joinToString("\n") { "• ${it.file}: ${it.result}" }
-        Pair("Saved to ${r.name}\n\n$lines", r.allVerified)
+        val lines = r.checks.joinToString("\n") { "• ${it.file.local()}: ${it.result.local()}" }
+        Pair(tr(R.string.saved_to, r.name, lines), r.allVerified)
     }
 
-    fun verify(list: List<Library.Session>) = runJob(Job("Verify")) { progress ->
+    fun verify(list: List<Library.Session>) = runJob(Job(Msg(R.string.verify))) { progress ->
         val total = list.sumOf { it.totalBytes }.coerceAtLeast(1).toFloat()
         var before = 0L
         val lines = ArrayList<String>()
@@ -151,7 +167,7 @@ fun RecordingsScreen(pad: PaddingValues) {
             val checks = Evidence.verify(ctx, s) { p -> progress(start + p * share) }
             before += s.totalBytes
             if (list.size > 1) lines += (s.title ?: Times.nice(s.startedMs))
-            checks.forEach { lines += "• ${it.file}: ${it.result}" }
+            checks.forEach { lines += "• ${it.file.local()}: ${it.result.local()}" }
             if (!checks.all { it.ok }) allOk = false
         }
         Pair(lines.joinToString("\n"), allOk)
@@ -167,25 +183,26 @@ fun RecordingsScreen(pad: PaddingValues) {
                 val list = sessions
                 if (selecting) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("${selected.size} selected", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-                        if (list != null && selected.size < list.size) {
-                            TextButton(onClick = { selected.clear(); selected.addAll(list.map { it.id }) }) { Text("Select all") }
+                        Text(tr(R.string.n_selected, selected.size), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
+                        val all = list?.filter { !it.isLive } ?: emptyList()
+                        if (selected.size < all.size) {
+                            TextButton(onClick = { selected.clear(); selected.addAll(all.map { it.id }) }) { Text(tr(R.string.select_all)) }
                         }
-                        TextButton(onClick = { selected.clear() }) { Text("Cancel") }
+                        TextButton(onClick = { selected.clear() }) { Text(tr(R.string.cancel)) }
                     }
                 } else {
-                    Text("Recordings", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp))
+                    Text(tr(R.string.tab_recordings), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(horizontal = 8.dp))
                     if (list != null) {
                         Text(
-                            if (list.isEmpty()) "Nothing recorded yet"
-                            else "${list.size} recording${if (list.size == 1) "" else "s"} · ${Sizes.bytes(list.sumOf { it.totalBytes })}",
+                            if (list.isEmpty()) tr(R.string.nothing_yet)
+                            else trCount(R.plurals.recordings, list.size) + " · " + Sizes.bytes(list.sumOf { it.totalBytes }),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp),
                         )
                         if (list.size > 1) {
                             Text(
-                                "Tip: press and hold a recording to select several.",
+                                tr(R.string.tip_select),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -198,14 +215,14 @@ fun RecordingsScreen(pad: PaddingValues) {
                 item {
                     Panel(color = MaterialTheme.colorScheme.secondaryContainer) {
                         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                            Text("Missing older recordings?", style = MaterialTheme.typography.titleSmall)
+                            Text(tr(R.string.missing_older), style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "After QuickRecord is reinstalled, Android no longer shows it the recordings it made before. Allow access to see them here again. Not needed otherwise.",
+                                tr(R.string.missing_older_d),
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             TextButton(onClick = {
                                 mediaPerm.launch(arrayOf(Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_AUDIO))
-                            }) { Text("Allow access") }
+                            }) { Text(tr(R.string.allow_access)) }
                         }
                     }
                 }
@@ -218,7 +235,7 @@ fun RecordingsScreen(pad: PaddingValues) {
                     Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Ico(R.drawable.ic_library, size = 56, tint = MaterialTheme.colorScheme.outline)
                         Gap()
-                        Text("Your recordings will appear here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr(R.string.appear_here), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             } else {
@@ -227,8 +244,8 @@ fun RecordingsScreen(pad: PaddingValues) {
                         s,
                         isSelected = s.id in selected,
                         selecting = selecting,
-                        onClick = { if (selecting) toggle(s.id) else open = s },
-                        onLongClick = { toggle(s.id) },
+                        onClick = { if (!selecting) open = s else if (!s.isLive) toggle(s.id) },
+                        onLongClick = { if (!s.isLive) toggle(s.id) },
                     )
                 }
             }
@@ -259,12 +276,12 @@ fun RecordingsScreen(pad: PaddingValues) {
     job?.let { j ->
         AlertDialog(
             onDismissRequest = { if (j.result != null) job = null },
-            title = { Text(if (j.result == null) "${j.title}…" else if (j.ok) "${j.title}: all good" else "${j.title}: please read") },
+            title = { Text(if (j.result == null) tr(R.string.job_running, j.title) else if (j.ok) tr(R.string.job_good, j.title) else tr(R.string.job_read, j.title)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     val res = j.result
                     if (res == null) {
-                        Text("Reading every byte to check its fingerprint. Big recordings take a while.")
+                        Text(tr(R.string.job_reading))
                         Gap()
                         LinearProgressIndicator(progress = { j.progress }, modifier = Modifier.fillMaxWidth())
                     } else {
@@ -273,7 +290,7 @@ fun RecordingsScreen(pad: PaddingValues) {
                 }
             },
             confirmButton = {
-                if (j.result != null) TextButton(onClick = { job = null; selected.clear() }) { Text("OK") }
+                if (j.result != null) TextButton(onClick = { job = null; selected.clear() }) { Text(tr(R.string.ok)) }
             },
         )
     }
@@ -282,15 +299,15 @@ fun RecordingsScreen(pad: PaddingValues) {
         var text by remember(s.id) { mutableStateOf(s.title ?: "") }
         AlertDialog(
             onDismissRequest = { renaming = null },
-            title = { Text("Name this recording") },
+            title = { Text(tr(R.string.name_title)) },
             text = {
                 Column {
                     Text(
-                        "The name is shown here, written into the evidence record and added to the file names. The fingerprints don't change: they cover what was recorded, not the name.",
+                        tr(R.string.name_d),
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Gap()
-                    OutlinedTextField(value = text, onValueChange = { text = it.take(80) }, singleLine = true, label = { Text("Name") })
+                    OutlinedTextField(value = text, onValueChange = { text = it.take(80) }, singleLine = true, label = { Text(tr(R.string.name)) })
                 }
             },
             confirmButton = {
@@ -302,9 +319,9 @@ fun RecordingsScreen(pad: PaddingValues) {
                         withContext(Dispatchers.IO) { Library.rename(ctx, s, t) }
                         reload++
                     }
-                }) { Text("Save") }
+                }) { Text(tr(R.string.save)) }
             },
-            dismissButton = { TextButton(onClick = { renaming = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text(tr(R.string.cancel)) } },
         )
     }
 
@@ -314,11 +331,12 @@ fun RecordingsScreen(pad: PaddingValues) {
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = {
-                Text(if (list.size > 1) "Delete ${list.size} recordings?" else "Delete this recording?")
+                Text(if (list.size > 1) tr(R.string.delete_many_title, trCount(R.plurals.recordings, list.size)) else tr(R.string.delete_one_title))
             },
             text = {
                 Text(
-                    "This deletes $files file${if (files == 1) "" else "s"} (${Sizes.bytes(bytes)}) and ${if (list.size == 1) "its evidence record" else "their evidence records"}. It can't be undone."
+                    if (list.size == 1) tr(R.string.delete_one, trCount(R.plurals.files, files), Sizes.bytes(bytes))
+                    else tr(R.string.delete_many, trCount(R.plurals.files, files), Sizes.bytes(bytes))
                 )
             },
             confirmButton = {
@@ -329,13 +347,16 @@ fun RecordingsScreen(pad: PaddingValues) {
                         selected.clear()
                         scope.launch {
                             val confirm = withContext(Dispatchers.IO) { Library.delete(ctx, list) }
-                            if (confirm != null) deleteConfirm.launch(IntentSenderRequest.Builder(confirm.intentSender).build())
+                            if (confirm != null) {
+                                confirming = ArrayList(list.map { it.id })
+                                deleteConfirm.launch(IntentSenderRequest.Builder(confirm.intentSender).build())
+                            }
                             reload++
                         }
                     },
-                ) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                ) { Text(tr(R.string.delete), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(tr(R.string.cancel)) } },
         )
     }
 }
@@ -360,10 +381,10 @@ private fun SelectionBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FilledTonalButton(onClick = onExport) { BtnContent(R.drawable.ic_download, "Export evidence") }
-            FilledTonalButton(onClick = onShare) { BtnContent(R.drawable.ic_share, "Share") }
-            OutlinedButton(onClick = onVerify) { BtnContent(R.drawable.ic_shield, "Verify") }
-            OutlinedButton(onClick = onDelete) { BtnContent(R.drawable.ic_delete, "Delete") }
+            FilledTonalButton(onClick = onExport) { BtnContent(R.drawable.ic_download, tr(R.string.export_evidence)) }
+            FilledTonalButton(onClick = onShare) { BtnContent(R.drawable.ic_share, tr(R.string.share)) }
+            OutlinedButton(onClick = onVerify) { BtnContent(R.drawable.ic_shield, tr(R.string.verify)) }
+            OutlinedButton(onClick = onDelete) { BtnContent(R.drawable.ic_delete, tr(R.string.delete)) }
         }
     }
 }
@@ -419,7 +440,7 @@ private fun SessionCard(
             Column(Modifier.weight(1f)) {
                 Text(
                     s.title ?: Times.nice(s.startedMs),
-                    style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                 )
                 if (s.title != null) {
                     Text(Times.nice(s.startedMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -428,14 +449,15 @@ private fun SessionCard(
                     buildString {
                         if (s.totalDurationMs > 0) append(Times.duration(s.totalDurationMs)).append(" · ")
                         append(Sizes.bytes(s.totalBytes))
-                        if (s.pieces.size > 1) append(" · ${s.pieces.size} pieces")
+                        if (s.pieces.size > 1) append(" · " + trCount(R.plurals.pieces, s.pieces.size))
                     },
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (s.isAudio) Tag("Sound only", icon = R.drawable.ic_audio)
-                    if (s.hasFingerprints) Tag("Fingerprinted", OkGreen, R.drawable.ic_shield)
-                    if (s.wasInterrupted) Tag("Cut off", WarnAmber, R.drawable.ic_warning)
+                    if (s.isLive) Tag(tr(R.string.still_saving), WarnAmber, R.drawable.ic_timer)
+                    if (s.isAudio) Tag(tr(R.string.sound_only), icon = R.drawable.ic_audio)
+                    if (s.hasFingerprints) Tag(tr(R.string.fingerprinted), OkGreen, R.drawable.ic_shield)
+                    if (s.wasInterrupted) Tag(tr(R.string.cut_off), WarnAmber, R.drawable.ic_warning)
                 }
             }
         }
@@ -468,20 +490,29 @@ private fun SessionSheet(
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Gap(16)
+            if (s.isLive) {
+                Text(
+                    tr(R.string.live_d),
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Gap(8)
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { s.pieces.firstOrNull()?.let { play(ctx, it) } }) { BtnContent(R.drawable.ic_play, "Play") }
-                FilledTonalButton(onClick = { share(ctx, s) }) { BtnContent(R.drawable.ic_share, "Share") }
-                FilledTonalButton(onClick = onExport) { BtnContent(R.drawable.ic_download, "Export evidence") }
-                OutlinedButton(onClick = onVerify) { BtnContent(R.drawable.ic_shield, "Verify") }
-                OutlinedButton(onClick = onRename) { BtnContent(R.drawable.ic_edit, "Rename") }
-                OutlinedButton(onClick = onDelete) { BtnContent(R.drawable.ic_delete, "Delete") }
+                FilledTonalButton(onClick = { s.pieces.firstOrNull()?.let { play(ctx, it) } }) { BtnContent(R.drawable.ic_play, tr(R.string.play)) }
+                FilledTonalButton(onClick = { share(ctx, s) }) { BtnContent(R.drawable.ic_share, tr(R.string.share)) }
+                if (!s.isLive) {
+                    FilledTonalButton(onClick = onExport) { BtnContent(R.drawable.ic_download, tr(R.string.export_evidence)) }
+                    OutlinedButton(onClick = onVerify) { BtnContent(R.drawable.ic_shield, tr(R.string.verify)) }
+                    OutlinedButton(onClick = onRename) { BtnContent(R.drawable.ic_edit, tr(R.string.rename)) }
+                    OutlinedButton(onClick = onDelete) { BtnContent(R.drawable.ic_delete, tr(R.string.delete)) }
+                }
             }
             Gap(20)
-            Text("Details", style = MaterialTheme.typography.titleMedium)
+            Text(tr(R.string.details), style = MaterialTheme.typography.titleMedium)
             Gap(4)
             if (record == null) {
                 Text(
-                    "No evidence record exists for this recording (it was made by an older version of QuickRecord, or before a reinstall). \"Verify\" and \"Export evidence\" still compute fingerprints for it now.",
+                    tr(R.string.no_record),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
@@ -492,26 +523,26 @@ private fun SessionSheet(
                     val loc = j.optJSONObject("location")
                     val dev = j.optJSONObject("device")
                     listOfNotNull(
-                        started?.let { "Started" to "${it.optString("local")}\n${it.optString("utc")}" },
-                        ended?.let { "Ended" to "${it.optString("local")}\n${it.optString("utc")}" },
-                        j.optString("end_reason").takeIf { it.isNotEmpty() }?.let { "How it ended" to it },
-                        rec?.let { "Recorded" to listOf(it.optString("mode"), it.optString("camera").takeIf { c -> c.isNotEmpty() && c != "null" }?.let { c -> "$c camera" }).filterNotNull().joinToString(" · ") },
-                        rec?.optJSONObject("video")?.let { v -> "Video" to "${v.optInt("width")}×${v.optInt("height")} · ${v.optInt("frames_per_second")} fps · ${v.optString("codec")}" },
-                        loc?.let { "Location" to "%.5f, %.5f (±%s m)".format(it.optDouble("latitude"), it.optDouble("longitude"), it.opt("accuracy_m")?.toString() ?: "?") },
-                        dev?.let { "Phone" to "${it.optString("manufacturer")} ${it.optString("model")}, build ${it.optString("os_build")}" },
-                        "Status" to j.optString("status"),
+                        started?.let { tr(R.string.d_started) to "${it.optString("local")}\n${it.optString("utc")}" },
+                        ended?.let { tr(R.string.d_ended) to "${it.optString("local")}\n${it.optString("utc")}" },
+                        j.optString("end_reason").takeIf { it.isNotEmpty() }?.let { tr(R.string.d_how) to Msg.fromRecord(it) },
+                        rec?.let { tr(R.string.d_recorded) to listOfNotNull(Msg.fromRecord(it.optString("mode")), it.optString("camera").takeIf { c -> c.isNotEmpty() && c != "null" }?.let { c -> Msg.fromRecord("$c camera") }).joinToString(" · ") },
+                        rec?.optJSONObject("video")?.let { v -> tr(R.string.d_video) to "${v.optInt("width")}×${v.optInt("height")} · ${v.optInt("frames_per_second")} fps · ${v.optString("codec")}" },
+                        loc?.let { tr(R.string.d_location) to "%.5f, %.5f (±%s m)".format(it.optDouble("latitude"), it.optDouble("longitude"), it.opt("accuracy_m")?.toString() ?: "?") },
+                        dev?.let { tr(R.string.d_phone) to "${it.optString("manufacturer")} ${it.optString("model")}, ${it.optString("os_build")}" },
+                        tr(R.string.d_status) to Msg.fromRecord(j.optString("status")),
                     )
                 }.forEach { (k, v) -> DetailRow(k, v) }
                 if (record.read { it.optJSONObject("location") } != null) {
-                    TextButton(onClick = { openMap(ctx, record) }) { Text("Show location on a map") }
+                    TextButton(onClick = { openMap(ctx, record) }) { Text(tr(R.string.show_map)) }
                 }
             }
 
             Gap(20)
-            Text("Files", style = MaterialTheme.typography.titleMedium)
+            Text(tr(R.string.files), style = MaterialTheme.typography.titleMedium)
             val hashes = record?.pieceHashes() ?: emptyMap()
             Text(
-                "Tap a file to open its folder in the Files app. ▶ plays it.",
+                tr(R.string.files_tip),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             for (p in s.pieces) {
@@ -524,7 +555,7 @@ private fun SessionSheet(
                     Column(Modifier.weight(1f)) {
                         Text(p.name, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Internal storage/${p.folder.trimEnd('/')}/",
+                            tr(R.string.internal, p.folder.trimEnd('/')),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
@@ -550,15 +581,15 @@ private fun SessionSheet(
                     IconBadge(R.drawable.ic_shield, OkGreen)
                     RowGap(12)
                     Column(Modifier.weight(1f)) {
-                        Text("REC_${s.id}.json (evidence record)", style = MaterialTheme.typography.bodyMedium)
+                        Text(tr(R.string.rec_file, s.id), style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            if (recPath != null) "Internal storage/$recPath/" else "Kept inside the app only",
+                            if (recPath != null) tr(R.string.internal, recPath) else tr(R.string.app_only),
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
                 Text(
-                    "The evidence record is a small text file written while recording: when it started and ended, where, with which phone and settings, and the fingerprint of every file, which proves the files haven't changed since. Android doesn't allow it in the same folder as videos, so it's kept apart. \"Export evidence\" puts them together in one zip.",
+                    tr(R.string.record_d),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -608,7 +639,7 @@ private fun openFolder(ctx: Context, relativePath: String) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     } catch (_: Exception) {
-        ErrorLog.notice("Couldn't open the Files app. The file is in Internal storage/${relativePath.trim('/')}/.")
+        ErrorLog.notice(english(R.string.no_files_app, relativePath.trim('/')))
     }
 }
 
@@ -619,7 +650,7 @@ private fun play(ctx: Context, p: Library.Piece) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         )
     } catch (_: Exception) {
-        ErrorLog.notice("No app on this phone can play ${p.name}.")
+        ErrorLog.notice(english(R.string.no_player, p.name))
     }
 }
 
@@ -633,8 +664,10 @@ private fun share(ctx: Context, sessions: List<Library.Session>) {
     } else {
         Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
     }
-    val allAudio = sessions.all { it.isAudio }
-    val allVideo = sessions.none { it.isAudio }
+    // A recording can hold both, when the camera was lost halfway.
+    val pieces = sessions.flatMap { it.pieces }
+    val allAudio = pieces.none { it.isVideo }
+    val allVideo = pieces.all { it.isVideo }
     intent.type = when {
         allAudio -> "audio/*"
         allVideo -> "video/*"
@@ -643,7 +676,7 @@ private fun share(ctx: Context, sessions: List<Library.Session>) {
     intent.clipData = ClipData.newRawUri(null, uris[0]).apply { for (u in uris.drop(1)) addItem(ClipData.Item(u)) }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     try {
-        ctx.startActivity(Intent.createChooser(intent, if (uris.size == 1) "Share recording" else "Share ${uris.size} files"))
+        ctx.startActivity(Intent.createChooser(intent, tr(R.string.share_title)))
     } catch (_: Exception) {
     }
 }
@@ -655,6 +688,6 @@ private fun openMap(ctx: Context, record: com.israel.quickrecord.SessionRecord) 
     try {
         ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lon?q=$lat,$lon")))
     } catch (_: Exception) {
-        ErrorLog.notice("No maps app is installed. The position is $lat, $lon.")
+        ErrorLog.notice(english(R.string.no_maps, lat, lon))
     }
 }

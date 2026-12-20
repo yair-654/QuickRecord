@@ -14,7 +14,7 @@ import org.json.JSONObject
 
 /**
  * The log: the last 40 problems and notices, kept across restarts,
- * shown in Settings › Help › Log and as a banner on Home.
+ * shown in Settings › Help › Log and as a banner on Home. Always in English.
  */
 object ErrorLog {
     const val TAG = "QuickRecord"

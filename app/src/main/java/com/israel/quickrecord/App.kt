@@ -3,6 +3,8 @@ package com.israel.quickrecord
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import java.util.concurrent.Executors
@@ -21,11 +23,23 @@ class App : Application() {
 
         // A recording that was cut off by a crash or a forced stop leaves its
         // last piece "pending" (hidden). Finish those off in the background.
+        recover(triesLeft = 20)
+    }
+
+    /** Right after the phone starts, its storage isn't ready yet: then try again a little later. */
+    private fun recover(triesLeft: Int) {
         background.execute {
-            try {
-                Library.recoverInterrupted(this)
-            } catch (e: Exception) {
-                ErrorLog.problem("Could not check for interrupted recordings: ${e.message}", e)
+            if (Library.storageReady(this)) {
+                try {
+                    Library.recoverInterrupted(this)
+                    Library.autoDelete(this)
+                } catch (e: Exception) {
+                    ErrorLog.problem(english(R.string.log_recovery_failed, e.message), e)
+                }
+            } else if (triesLeft > 0) {
+                Handler(Looper.getMainLooper()).postDelayed({ recover(triesLeft - 1) }, 30_000)
+            } else {
+                ErrorLog.problem(english(R.string.log_no_storage))
             }
         }
     }
