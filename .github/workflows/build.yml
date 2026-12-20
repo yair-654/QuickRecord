@@ -39,9 +39,15 @@ jobs:
         run: |
           if [ -n "$QR_KEYSTORE_BASE64" ]; then
             echo "$QR_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/quickrecord.keystore"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::No QR_KEYSTORE_BASE64 secret. A release signed with the debug key could not update anyone's installed app, so nothing is published."
+            exit 1
           else
             echo "::warning::No QR_KEYSTORE_BASE64 secret: building with the debug key."
           fi
+
+      - name: Run the tests
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace
 
       - name: Build release APK
         env:
